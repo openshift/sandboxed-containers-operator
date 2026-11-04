@@ -67,8 +67,12 @@ is_mintmaker_pr() {
     [[ "$title" == "Update registry.redhat.io/rhel9/rhel-bootc"* ]] && return 0
     [[ "$title" == "Update registry.redhat.io/ubi9"* ]] && return 0
     # Grouped UBI base image updates (renovate.json groupName: "ubi base images")
+    # We need to keep both individual update titles and grouped titles referenced,
+    # because Mintmaker will keep using the single-title if only one image needs
+    # to be updated when it runs.
     [[ "$title" == "chore(deps): update ubi base images"* ]] && return 0
     [[ "$title" == "Update ubi base images"* ]] && return 0
+    # RPM lockfiles and git submodules
     [[ "$title" == "chore(deps): refresh rpm lockfiles"* ]] && return 0
     [[ "$title" == "Update podvm-payload/kata-containers digest"* ]] && return 0
     [[ "$title" == "chore(deps): update podvm-payload/kata-containers"* ]] && return 0
