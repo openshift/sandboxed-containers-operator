@@ -16,6 +16,8 @@ declare -A REPOS=(
     ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
     ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
     ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
+    ["osc-console-plugin"]="https://github.com/openshift/osc-console-plugin"
+    ["coco-console-plugin"]="https://github.com/openshift/coco-console-plugin"
 )
 
 # Parse arguments
@@ -72,6 +74,11 @@ is_mintmaker_pr() {
     # to be updated when it runs.
     [[ "$title" == "chore(deps): update ubi base images"* ]] && return 0
     [[ "$title" == "Update ubi base images"* ]] && return 0
+    # Grouped Dockerfile base image updates (renovate.json groupName:
+    # "dockerfile base images"), used by the console plugin repositories
+    # (ubi9 nodejs builder image + ubi9 nginx base image)
+    [[ "$title" == "chore(deps): update dockerfile base images"* ]] && return 0
+    [[ "$title" == "Update dockerfile base images"* ]] && return 0
     # RPM lockfiles and git submodules
     [[ "$title" == "chore(deps): refresh rpm lockfiles"* ]] && return 0
     [[ "$title" == "Update podvm-payload/kata-containers digest"* ]] && return 0

@@ -57,6 +57,8 @@ declare -A REPO_URLS=(
   ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
   ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
   ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
+  ["osc-console-plugin"]="https://github.com/openshift/osc-console-plugin"
+  ["coco-console-plugin"]="https://github.com/openshift/coco-console-plugin"
 )
 
 # Build script arguments

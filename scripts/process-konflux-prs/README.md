@@ -25,7 +25,7 @@ Mintmaker and Nudge PRs are processed.
 Building the test catalog triggers an automated test on the full image set.
 
 Processing this volume of PRs correctly by hand is time-consuming. The queue spans
-five repositories, PRs arrive continuously, pipelines can fail, and merging in
+seven repositories, PRs arrive continuously, pipelines can fail, and merging in
 the wrong order wastes rebuild capacity.
 
 ## The process
@@ -144,6 +144,8 @@ In order to control its execution for select PRs, we can also use the labels:
 | `cloud-api-adaptor` | openshift/cloud-api-adaptor |
 | `compute-artifacts` | openshift/confidential-compute-artifacts |
 | `podvm-scripts` | confidential-devhub/coco-podvm-scripts |
+| `osc-console-plugin` | openshift/osc-console-plugin |
+| `coco-console-plugin` | openshift/coco-console-plugin |
 
 ## Usage
 

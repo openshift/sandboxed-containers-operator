@@ -41,6 +41,8 @@ repo_to_github() {
         compute-artifacts) echo "openshift/confidential-compute-artifacts" ;;
         kata-containers)   echo "openshift/kata-containers" ;;
         podvm-scripts)     echo "confidential-devhub/coco-podvm-scripts" ;;
+        osc-console-plugin)     echo "openshift/osc-console-plugin" ;;
+        coco-console-plugin)   echo "openshift/coco-console-plugin" ;;
         *)                 echo "" ;;
     esac
 }
@@ -102,12 +104,19 @@ working='[]'
 while IFS= read -r pr; do
     title=$(echo "$pr" | jq -r '.title')
 
-    # Identify source component from PR title (longest match first)
+    # Identify source component from PR title (longest match first).
+    # On release branches, nudge PR titles carry a versioned component name
+    # (e.g. "update osc-console-plugin-v1-14 to ..."): keep the version
+    # suffix so the Mintmaker-block check below matches the exact component
+    # variant that open Mintmaker PRs will rebuild.
     source_comp=""
     while IFS= read -r comp; do
         [ -z "$comp" ] && continue
-        if echo "$title" | grep -qiE "${comp}($|[^[:alnum:]-])"; then
-            source_comp="$comp"
+        match=$(echo "$title" | grep -oiE "${comp}(-v[0-9]+-[0-9]+)?($|[^[:alnum:]-])" | head -n1) || true
+        if [ -n "$match" ]; then
+            # Strip the trailing boundary character (space, comma, ...)
+            # captured by the pattern, and normalize to lowercase.
+            source_comp=$(echo "$match" | sed -E 's/[^[:alnum:]-]$//' | tr '[:upper:]' '[:lower:]')
             break
         fi
     done <<< "$all_components"

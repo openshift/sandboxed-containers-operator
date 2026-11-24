@@ -41,6 +41,8 @@ repo_to_github() {
         compute-artifacts) echo "openshift/confidential-compute-artifacts" ;;
         kata-containers)   echo "openshift/kata-containers" ;;
         podvm-scripts)     echo "confidential-devhub/coco-podvm-scripts" ;;
+        osc-console-plugin)     echo "openshift/osc-console-plugin" ;;
+        coco-console-plugin)   echo "openshift/coco-console-plugin" ;;
         *)                 echo "" ;;
     esac
 }

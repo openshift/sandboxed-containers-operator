@@ -91,6 +91,18 @@ components_json='[
     "nudges": ["osc-operator-bundle"]
   },
   {
+    "name": "osc-console-plugin",
+    "repository": "osc-console-plugin",
+    "build_time_minutes": 10,
+    "nudges": ["osc-operator-bundle"]
+  },
+  {
+    "name": "coco-console-plugin",
+    "repository": "coco-console-plugin",
+    "build_time_minutes": 10,
+    "nudges": ["osc-operator-bundle"]
+  },
+  {
     "name": "osc-dm-verity-image",
     "repository": "podvm-scripts",
     "build_time_minutes": 50,
