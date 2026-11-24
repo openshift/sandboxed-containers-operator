@@ -100,6 +100,12 @@ In order to control its execution for select PRs, we can also use the labels:
 |--------|---------|
 | `process-konflux-prs.sh` | Top-level orchestrator. Runs the three stages in order, captures JSON from each, generates the markdown report. Accepts `--dry-run` to generate a status report with no actual changes. |
 
+### Shared library
+
+| File | Purpose |
+|------|---------|
+| `repos.sh` | Sourced by all scripts. Central registry of the repositories in scope (short name → GitHub URL) and the `repo_to_github()` helper returning the `owner/repo` slug. This is the single place to edit when adding or removing a repository. |
+
 ### Stage scripts
 
 | Script | Purpose |

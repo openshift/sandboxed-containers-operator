@@ -27,6 +27,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
 
 # Parse command-line arguments
 DRY_RUN=false
@@ -49,17 +50,6 @@ NUDGE_RESULT=$(mktemp)
 TESTFBC_RESULT=$(mktemp)
 
 trap "rm -f $MINTMAKER_RESULT $NUDGE_RESULT $TESTFBC_RESULT" EXIT
-
-# Repository URL mapping
-declare -A REPO_URLS=(
-  ["kata-containers"]="https://github.com/openshift/kata-containers"
-  ["cloud-api-adaptor"]="https://github.com/openshift/cloud-api-adaptor"
-  ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
-  ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
-  ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
-  ["osc-console-plugin"]="https://github.com/openshift/osc-console-plugin"
-  ["coco-console-plugin"]="https://github.com/openshift/coco-console-plugin"
-)
 
 # Build script arguments
 SCRIPT_ARGS=""
@@ -106,7 +96,7 @@ format_pr_row() {
     -e 's|Red Hat Konflux / ||g' \
     -e 's|openshift-sandboxed-containers-enterprise-contract[^ /]* / ([^ ,]+)|conforma (\1)|g')
 
-  local url="${REPO_URLS[$repo]:-}"
+  local url="${REPOS[$repo]:-}"
   local link
   if [ -z "$url" ]; then
     link="#$pr"

@@ -6,19 +6,11 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
+
 PR_TYPE=""
 REPO_FILTER=""
-
-# Repository mapping
-declare -A REPOS=(
-    ["kata-containers"]="https://github.com/openshift/kata-containers"
-    ["cloud-api-adaptor"]="https://github.com/openshift/cloud-api-adaptor"
-    ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
-    ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
-    ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
-    ["osc-console-plugin"]="https://github.com/openshift/osc-console-plugin"
-    ["coco-console-plugin"]="https://github.com/openshift/coco-console-plugin"
-)
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
