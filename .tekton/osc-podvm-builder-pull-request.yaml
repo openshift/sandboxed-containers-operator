@@ -12,7 +12,8 @@ metadata:
       target_branch == "osc-release-v1.14" &&
       ( "config/peerpods/podvm/***".pathChanged() ||
         ".tekton/osc-podvm-builder-pull-request.yaml".pathChanged() ||
-        ".tekton/build-pipeline.yaml".pathChanged()
+        ".tekton/build-pipeline.yaml".pathChanged() ||
+        ".tekton/build-args.env".pathChanged()
       )
   creationTimestamp:
   labels:
