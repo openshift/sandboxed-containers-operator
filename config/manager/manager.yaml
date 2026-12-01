@@ -91,7 +91,7 @@ spec:
             - name: PEERPODS_NAMESPACE
               value: "openshift-sandboxed-containers-operator"
             - name: RELATED_IMAGE_KATA_DAEMONSET
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:deba0493925f359e8265deb022b7b3a0915ae690805f3882f675e1dedff1f673
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:ae8ab2b2a115a35de6f7e0ff11aa9ddbca693f862ea92f8412e3ce0bbd3fa2b4
             - name: RELATED_IMAGE_KATA_MONITOR
               value: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:4a0e0901fd763bdbfdf062f9d03fd8bd070d2dc872c5cd7e2f4275f6e254fef8
             - name: RELATED_IMAGE_CAA
