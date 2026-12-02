@@ -416,7 +416,7 @@ func (r *KataConfigOpenShiftReconciler) processKataConfigInstallRequestDaemonSet
 // The DaemonSet's Pod contains three containers: one installs the binaries, one modifies the node labels, and one sets the runtime log level.
 func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemonSetAction) (*appsv1.DaemonSet, error) {
 	// This image contains the binaries for kata-containers
-	extensionImageString, err := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
+	extensionImageString, isExtensionOverride, err := GetExtensionImage(context.Background(), r.Client)
 	if err != nil {
 		r.Log.Error(err, "couldn't get extension image")
 		return nil, err
@@ -459,6 +459,16 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 		r.Log.Info("Could not determine cloud provider, defaulting to empty", "err", err)
 	}
 
+	releaseImageString, err := GetReleaseImage(context.Background(), r.Client)
+	if err != nil {
+		r.Log.Info("Could not determine release image from ClusterVersion, defaulting to empty", "err", err)
+	}
+
+	extensionOverrideStr := "false"
+	if isExtensionOverride {
+		extensionOverrideStr = "true"
+	}
+
 	kataInstallEnv := []corev1.EnvVar{
 		{
 			Name: "NODE_NAME",
@@ -471,6 +481,14 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 		{
 			Name:  "EXTENSION_IMAGE",
 			Value: extensionImageString,
+		},
+		{
+			Name:  "EXTENSION_IMAGE_OVERRIDE",
+			Value: extensionOverrideStr,
+		},
+		{
+			Name:  "RELEASE_IMAGE",
+			Value: releaseImageString,
 		},
 		{
 			Name:  "CLI_IMAGE",
