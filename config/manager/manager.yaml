@@ -111,7 +111,7 @@ spec:
             - name: RELATED_IMAGE_STORAGE_HELPER
               value: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:125660f44abe81da4a8f6c5dc14681b5cfa46ec6700f9c6cc8b01d2b6d0642d7
             - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:4cc967dc0a4f6a597016943692eba39e4bb2c47c84b0a33c6820897376672b4e
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:835751bf1a3a81ed840257ac4eab7cd0c498578285c8bfd7bb89e840f24b15b7
             - name: RELATED_IMAGE_COCO_CONSOLE_PLUGIN
               value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:5eabd3ba5872ed045da2a8586b67d5ff74841c5564d11d71b5f7160102b0952f
           imagePullPolicy: Always
