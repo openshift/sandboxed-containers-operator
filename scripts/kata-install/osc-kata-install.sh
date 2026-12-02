@@ -12,7 +12,12 @@ ARCH=$(chroot /host uname -m)
 
 case "$ARCH" in
     x86_64)
-        PACKAGES="capstone daxctl-libs edk2-ovmf ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
+        # binutils, binutils-gold, libslirp and elfutils-debuginfod-client are
+        # only needed on EL10-based RHCOS (OCP 5.x), whose base no longer
+        # ships them while the EL10 kata/qemu RPMs still require them. The
+        # EL9 extension images do not carry these RPMs, so on OCP <= 4.x the
+        # lookups below simply find nothing and skip them.
+        PACKAGES="binutils binutils-gold capstone daxctl-libs edk2-ovmf elfutils-debuginfod-client ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm libslirp ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
         ;;
 
     s390x)
@@ -107,7 +112,7 @@ install_kata() {
 	# Process each package
 	for package in $PACKAGES; do
 		# Find the RPM file
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		if [[ -z "$rpm_path" ]]; then
 			echo "No RPM found for $package"
 			continue
@@ -149,7 +154,7 @@ install_kata() {
 		if [[ "${n_kata_tracked:-0}" -eq 0 ]]; then
 			echo "Packages live but absent from rpm-ostree deployments; re-staging all packages"
 			for package in $PACKAGES; do
-				rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+				rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 				[[ -n "$rpm_path" ]] && install_rpms+=("$rpm_path")
 			done
 		fi
@@ -235,7 +240,7 @@ install_kata() {
 	# On fresh install these were just extracted above; this catches the
 	# case where a prior run crashed before /etc extraction completed.
 	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		[[ -z "$rpm_path" ]] && continue
 		mapfile -t etc_files < <(rpm -qpl "$rpm_path" | sed -n 's|^/etc/|etc/|p')
 		local repair_files=()
@@ -294,7 +299,7 @@ install_kata() {
 	# gone from the image), fall back to the 50-kata* glob.
 	local crio_dropins=()
 	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		[[ -z "$rpm_path" ]] && continue
 		mapfile -t rpm_crio_files < <(rpm -qpl "$rpm_path" | grep '^/etc/crio/')
 		crio_dropins+=("${rpm_crio_files[@]}")
@@ -352,7 +357,7 @@ install_kata() {
 	if ! chroot /host semodule -l 2>/dev/null | grep -q osc_monitor; then
 		echo "SELinux module osc_monitor missing, running scriptlets"
 		for package in $PACKAGES; do
-			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 			[[ -z "$rpm_path" ]] && continue
 			for phase in postinstall posttrans; do
 				scriptlet="$(extract_scriptlet "$phase" "$rpm_path")"
@@ -466,7 +471,7 @@ uninstall_kata() {
 			done
 
 			# Extract and run the preuninstall scriptlet with $1=0 (package removal)
-			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${pkg}-*.rpm" 2>/dev/null | head -n1)
+			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${pkg}-[0-9]*.rpm" 2>/dev/null | head -n1)
 			if [[ -n "$rpm_path" ]]; then
 				scriptlet="$(extract_scriptlet preuninstall "$rpm_path" 0)"
 				[[ -n "$scriptlet" ]] && chroot /host /bin/sh -c "$scriptlet"
@@ -568,7 +573,33 @@ rpm-extensions() {
 		;;
 
 	*)
-		extension_image=$EXTENSION_IMAGE
+		# Both OCP 4 and OCP 5 can run either RHEL base, so the node's
+		# RHCOS selects the extension set, not the OCP version:
+		# PLATFORM_ID from /host/etc/os-release (e.g. platform:el10) is
+		# authoritative. EXTENSION_IMAGE carries the EL9 (generic) set
+		# resolved from the release payload, EXTENSION_IMAGE_EL10 the
+		# EL10 set. No fallback: an extension set that cannot depsolve
+		# on this node only turns a clear error into a crash loop.
+		local platform_id=""
+		if [[ -f /host/etc/os-release ]]; then
+			platform_id="$(sed -n 's/^PLATFORM_ID=//p' /host/etc/os-release | tr -d '\"' || true)"
+		fi
+		case "${platform_id}" in
+		platform:el9)
+			extension_image="${EXTENSION_IMAGE:-}"
+			;;
+		platform:el10)
+			extension_image="${EXTENSION_IMAGE_EL10:-}"
+			;;
+		*)
+			echo "ERROR: unsupported node platform '${platform_id:-unknown}': cannot select the extension image" >&2
+			exit 1
+			;;
+		esac
+		if [[ -z "${extension_image}" ]]; then
+			echo "ERROR: no extension image available for ${platform_id} (EXTENSION_IMAGE/EXTENSION_IMAGE_EL10 unset?)" >&2
+			exit 1
+		fi
 		;;
 
 	esac
@@ -593,10 +624,10 @@ main() {
 		exit 1
 	}
 
-	[[ -z "${EXTENSION_IMAGE:-}" ]] && {
-		echo "ERROR: EXTENSION_IMAGE env var must be set."
-		exit 1
-	}
+	# EXTENSION_IMAGE is no longer required unconditionally: the EL9 and
+	# EL10 sets arrive in EXTENSION_IMAGE and EXTENSION_IMAGE_EL10, and
+	# rpm-extensions validates that the image selected for this node's
+	# platform (PLATFORM_ID) is present.
 
 	local action="${1:-}"
 

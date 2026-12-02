@@ -31,8 +31,9 @@ const (
 )
 
 const (
-	rhelCoreOsExtensionsImageName = "rhel-coreos-extensions"
-	cliImageName                  = "cli"
+	rhelCoreOsExtensionsImageName   = "rhel-coreos-extensions"
+	rhelCoreOs10ExtensionsImageName = "rhel-coreos-10-extensions"
+	cliImageName                    = "cli"
 
 	relatedImageKataDaemonSetName = "RELATED_IMAGE_KATA_DAEMONSET"
 )
@@ -415,10 +416,13 @@ func (r *KataConfigOpenShiftReconciler) processKataConfigInstallRequestDaemonSet
 // It uses two container images: one for the Kata binaries (extensionImageString) and another for kubectl/cli tools (cliImageString).
 // The DaemonSet's Pod contains three containers: one installs the binaries, one modifies the node labels, and one sets the runtime log level.
 func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemonSetAction) (*appsv1.DaemonSet, error) {
-	// This image contains the binaries for kata-containers
-	extensionImageString, err := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
+	// These images contain the binaries for kata-containers: the EL9 and
+	// EL10 extension sets. The node's RHCOS base picks between them in the
+	// install script (PLATFORM_ID), since both OCP 4 and OCP 5 can run
+	// either RHEL base.
+	extensionImageString, extensionImageEl10String, err := getExtensionImages(r.Client)
 	if err != nil {
-		r.Log.Error(err, "couldn't get extension image")
+		r.Log.Error(err, "couldn't get extension images")
 		return nil, err
 	}
 
@@ -471,6 +475,10 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 		{
 			Name:  "EXTENSION_IMAGE",
 			Value: extensionImageString,
+		},
+		{
+			Name:  "EXTENSION_IMAGE_EL10",
+			Value: extensionImageEl10String,
 		},
 		{
 			Name:  "CLI_IMAGE",

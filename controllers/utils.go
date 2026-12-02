@@ -271,6 +271,13 @@ func GetImageForComponent(componentName string, client client.Client) (string, e
 		return "", fmt.Errorf("no release image found in cluster version")
 	}
 
+	return GetImageForComponentFromRelease(componentName, releaseImage)
+}
+
+// GetImageForComponentFromRelease resolves a component image from a release
+// payload image reference, so callers holding a ClusterVersion snapshot can
+// use its release image directly instead of a second, possibly skewed read.
+func GetImageForComponentFromRelease(componentName string, releaseImage string) (string, error) {
 	// Create IOStreams
 	streams := genericiooptions.IOStreams{
 		Out:    os.Stdout,
@@ -299,6 +306,56 @@ func GetImageForComponent(componentName string, client client.Client) (string, e
 
 	// Didn't find it
 	return "", fmt.Errorf("empty result for image name")
+}
+
+// getExtensionImages resolves the EL9 and EL10 rhel-coreos-extensions images
+// from the cluster's release payload. OCP 5.x runs an EL10-based RHCOS whose
+// payloads carry the EL10-built extension RPMs under the rhel-coreos-10-
+// extensions tag while the generic rhel-coreos-extensions tag still points
+// at the EL9 set there; current 4.x payloads carry both tags too, because
+// both OCP 4 and OCP 5 can run either RHEL base. The base that matters is
+// the one on the node the install DaemonSet lands on, which the install
+// script selects per node from /host/etc/os-release (PLATFORM_ID), so both
+// candidates are resolved here and passed as EXTENSION_IMAGE (EL9) and
+// EXTENSION_IMAGE_EL10. There is deliberately no fallback to an image of
+// the other base: an extension set that cannot depsolve on the node turns a
+// clear resolution error into a mysterious rpm-ostree crash loop.
+//
+// The ClusterVersion is read once: taking version and release image from
+// separate reads can straddle a 4.x-to-5.x upgrade.
+func getExtensionImages(client client.Client) (string, string, error) {
+	// Explicit per-slot overrides, following the RELATED_IMAGE_<COMPONENT>
+	// convention used for the operator-deployed images: the EL9 slot is
+	// RELATED_IMAGE_RHEL_COREOS_EXTENSIONS and the EL10 slot is
+	// RELATED_IMAGE_RHEL_COREOS_10_EXTENSIONS. Unset slots are resolved
+	// from the cluster's release payload below.
+	generic := os.Getenv("RELATED_IMAGE_RHEL_COREOS_EXTENSIONS")
+	el10 := os.Getenv("RELATED_IMAGE_RHEL_COREOS_10_EXTENSIONS")
+	if generic != "" && el10 != "" {
+		return generic, el10, nil
+	}
+
+	clusterVersion := &configv1.ClusterVersion{}
+	if err := client.Get(context.TODO(), types.NamespacedName{Name: "version"}, clusterVersion); err != nil {
+		return "", "", fmt.Errorf("reading cluster version: %w", err)
+	}
+	releaseImage := clusterVersion.Status.Desired.Image
+	if releaseImage == "" {
+		return "", "", fmt.Errorf("no release image found in cluster version")
+	}
+
+	var genericErr, el10Err error
+	if generic == "" {
+		generic, genericErr = GetImageForComponentFromRelease(rhelCoreOsExtensionsImageName, releaseImage)
+	}
+	if el10 == "" {
+		el10, el10Err = GetImageForComponentFromRelease(rhelCoreOs10ExtensionsImageName, releaseImage)
+	}
+	if generic == "" && el10 == "" {
+		return "", "", fmt.Errorf("release payload provides neither %s nor %s (%v, %v)",
+			rhelCoreOsExtensionsImageName, rhelCoreOs10ExtensionsImageName, genericErr, el10Err)
+	}
+	return generic, el10, nil
 }
 
 // GetOpenshiftVersion reads the ClusterVersion CR and returns "major.minor".
