@@ -301,15 +301,120 @@ func GetImageForComponent(componentName string, client client.Client) (string, e
 	return "", fmt.Errorf("empty result for image name")
 }
 
+// GetReleaseImage retrieves the desired cluster release payload image from the ClusterVersion CR.
+func GetReleaseImage(ctx context.Context, client client.Client) (string, error) {
+	clusterVersion := &configv1.ClusterVersion{}
+	err := client.Get(ctx, types.NamespacedName{Name: "version"}, clusterVersion)
+	if err != nil {
+		return "", fmt.Errorf("failed to get cluster version: %w", err)
+	}
+
+	releaseImage := clusterVersion.Status.Desired.Image
+	if releaseImage == "" {
+		return "", fmt.Errorf("no release image found in cluster version")
+	}
+
+	return releaseImage, nil
+}
+
+// ResolveExtensionTagFromMap selects the expected extension image from a map of release image stream tags based on the OpenShift major version.
+func ResolveExtensionTagFromMap(tagMap map[string]string, versionStr string) string {
+	targetTag := "rhel-coreos-extensions"
+	if versionParts := strings.Split(versionStr, "."); len(versionParts) > 0 {
+		major := versionParts[0]
+		if major == "5" {
+			targetTag = "rhel-coreos-10-extensions"
+		}
+	}
+
+	if img, ok := tagMap[targetTag]; ok && img != "" {
+		return img
+	}
+
+	return ""
+}
+
+// GetExtensionImage dynamically resolves the host extension image for the cluster/node platform.
+// It returns the extension image, a boolean indicating if it was an explicit environment override, and any error.
+func GetExtensionImage(ctx context.Context, client client.Client) (string, bool, error) {
+	// 1. Check explicit environment overrides
+	if override := os.Getenv("RELATED_IMAGE_KATA_EXTENSION"); override != "" {
+		return override, true, nil
+	}
+	if override := os.Getenv("RELATED_IMAGE_RHEL_COREOS_EXTENSIONS"); override != "" {
+		return override, true, nil
+	}
+
+	// 2. Fetch the cluster version
+	clusterVersion := &configv1.ClusterVersion{}
+	err := client.Get(ctx, types.NamespacedName{Name: "version"}, clusterVersion)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to get cluster version: %w", err)
+	}
+
+	releaseImage := clusterVersion.Status.Desired.Image
+	if releaseImage == "" && len(clusterVersion.Status.History) > 0 {
+		releaseImage = clusterVersion.Status.History[0].Image
+	}
+	if releaseImage == "" && clusterVersion.Spec.DesiredUpdate != nil {
+		releaseImage = clusterVersion.Spec.DesiredUpdate.Image
+	}
+	if releaseImage == "" {
+		return "", false, fmt.Errorf("no release image found in cluster version")
+	}
+
+	// 3. Load release info
+	streams := genericiooptions.IOStreams{
+		Out:    os.Stdout,
+		ErrOut: os.Stderr,
+	}
+	infoOptions := release.NewInfoOptions(streams)
+	releaseInfo, err := infoOptions.LoadReleaseInfo(releaseImage, false)
+	if err != nil {
+		return "", false, fmt.Errorf("error loading release info: %w", err)
+	}
+
+	versionStr := clusterVersion.Status.Desired.Version
+	if versionStr == "" && len(clusterVersion.Status.History) > 0 {
+		versionStr = clusterVersion.Status.History[0].Version
+	}
+	if versionStr == "" && clusterVersion.Spec.DesiredUpdate != nil {
+		versionStr = clusterVersion.Spec.DesiredUpdate.Version
+	}
+
+	tagMap := make(map[string]string)
+	for _, tag := range releaseInfo.References.Spec.Tags {
+		if tag.From != nil && tag.From.Kind == "DockerImage" {
+			tagMap[tag.Name] = tag.From.Name
+		}
+	}
+
+	if img := ResolveExtensionTagFromMap(tagMap, versionStr); img != "" {
+		return img, false, nil
+	}
+
+	return "", false, fmt.Errorf("no extension image found in release payload")
+}
+
 // GetOpenshiftVersion reads the ClusterVersion CR and returns "major.minor".
 func GetOpenshiftVersion(ctx context.Context, c client.Client) (string, error) {
 	cv := &configv1.ClusterVersion{}
 	if err := c.Get(ctx, client.ObjectKey{Name: "version"}, cv); err != nil {
 		return "", fmt.Errorf("reading ClusterVersion: %w", err)
 	}
-	parts := strings.Split(cv.Status.Desired.Version, ".")
+	versionStr := cv.Status.Desired.Version
+	if versionStr == "" && len(cv.Status.History) > 0 {
+		versionStr = cv.Status.History[0].Version
+	}
+	if versionStr == "" && cv.Spec.DesiredUpdate != nil {
+		versionStr = cv.Spec.DesiredUpdate.Version
+	}
+	if versionStr == "" {
+		return "", fmt.Errorf("no version found in ClusterVersion status or spec")
+	}
+	parts := strings.Split(versionStr, ".")
 	if len(parts) < 2 {
-		return "", fmt.Errorf("unexpected ClusterVersion format: %q", cv.Status.Desired.Version)
+		return "", fmt.Errorf("unexpected ClusterVersion format: %q", versionStr)
 	}
 	return parts[0] + "." + parts[1], nil
 }
