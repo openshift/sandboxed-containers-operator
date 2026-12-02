@@ -11,8 +11,8 @@ set -euo pipefail
 ARCH=$(chroot /host uname -m)
 
 case "$ARCH" in
-    x86_64)
-        PACKAGES="capstone daxctl-libs edk2-ovmf ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
+    x86_64|aarch64)
+        PACKAGES="binutils binutils-gold capstone daxctl-libs edk2-ovmf elfutils-debuginfod-client ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm libslirp ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
         ;;
 
     s390x)
@@ -103,20 +103,13 @@ install_kata() {
 
 	local uninstall_list=()
 	local install_rpms=()
+	local available_rpms=()
 
-	# Process each package
 	for package in $PACKAGES; do
-		# Find the RPM file
 		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
-		if [[ -z "$rpm_path" ]]; then
-			echo "No RPM found for $package"
-			continue
-		fi
-
-		# Get available version
+		[[ -z "$rpm_path" ]] && continue
+		available_rpms+=("$rpm_path")
 		available_version=$(rpm -qp "$rpm_path")
-
-		# Check installed version
 		installed_version=$(chroot /host rpm -q "$package" 2>/dev/null || true)
 
 		# If the package is not installed rpm -q gives back an error message instead of the package name
@@ -147,11 +140,8 @@ install_kata() {
 			| map(select(startswith(\"kata-containers\"))) | length" 2>/dev/null || echo 0
 		')
 		if [[ "${n_kata_tracked:-0}" -eq 0 ]]; then
-			echo "Packages live but absent from rpm-ostree deployments; re-staging all packages"
-			for package in $PACKAGES; do
-				rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
-				[[ -n "$rpm_path" ]] && install_rpms+=("$rpm_path")
-			done
+			echo "Packages live but absent from rpm-ostree deployments; re-staging all extension packages"
+			install_rpms=("${available_rpms[@]}")
 		fi
 	fi
 
@@ -225,6 +215,18 @@ install_kata() {
 		rm -rf /host/tmp/extensions/
 	fi
 
+	# Record installed extension packages for uninstallation
+	mkdir -p /host/etc/sandboxed-containers
+	local recorded_pkgs=()
+	for rpm_path in "${available_rpms[@]}"; do
+		local pkg_name
+		pkg_name="$(rpm -qp --qf "%{NAME}" "$rpm_path" 2>/dev/null || true)"
+		[[ -n "$pkg_name" ]] && recorded_pkgs+=("$pkg_name")
+	done
+	if [[ ${#recorded_pkgs[@]} -gt 0 ]]; then
+		printf "%s\n" "${recorded_pkgs[@]}" | sort -u > /host/etc/sandboxed-containers/installed-packages.list
+	fi
+
 	# Post-install verification and repair. If a prior run completed
 	# rpm-ostree install but crashed before finishing post-install steps
 	# (/etc extraction, scriptlets, CRI-O restart), the packages look
@@ -234,9 +236,7 @@ install_kata() {
 	# Ensure /etc files from RPMs are in place (CRI-O drop-in configs).
 	# On fresh install these were just extracted above; this catches the
 	# case where a prior run crashed before /etc extraction completed.
-	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
-		[[ -z "$rpm_path" ]] && continue
+	for rpm_path in "${available_rpms[@]}"; do
 		mapfile -t etc_files < <(rpm -qpl "$rpm_path" | sed -n 's|^/etc/|etc/|p')
 		local repair_files=()
 		for f in "${etc_files[@]}"; do
@@ -293,9 +293,7 @@ install_kata() {
 	# RPMs are available (drop-ins left by an earlier run whose RPMs are
 	# gone from the image), fall back to the 50-kata* glob.
 	local crio_dropins=()
-	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
-		[[ -z "$rpm_path" ]] && continue
+	for rpm_path in "${available_rpms[@]}"; do
 		mapfile -t rpm_crio_files < <(rpm -qpl "$rpm_path" | grep '^/etc/crio/')
 		crio_dropins+=("${rpm_crio_files[@]}")
 	done
@@ -351,10 +349,8 @@ install_kata() {
 	# re-run all scriptlets and reload the policy.
 	if ! chroot /host semodule -l 2>/dev/null | grep -q osc_monitor; then
 		echo "SELinux module osc_monitor missing, running scriptlets"
-		for package in $PACKAGES; do
-			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
-			[[ -z "$rpm_path" ]] && continue
-			for phase in postinstall posttrans; do
+		for phase in postinstall posttrans; do
+			for rpm_path in "${available_rpms[@]}"; do
 				scriptlet="$(extract_scriptlet "$phase" "$rpm_path")"
 				[[ -n "$scriptlet" ]] && chroot /host /bin/sh -c "$scriptlet"
 			done
@@ -451,8 +447,18 @@ uninstall_kata() {
 		echo "Failed to inspect rpm-ostree deployments" >&2
 		exit 1
 	fi
+	local extension_pkg_names=($PACKAGES)
+
+	local recorded_pkg_list="/host/etc/sandboxed-containers/installed-packages.list"
+	if [[ -f "$recorded_pkg_list" ]]; then
+		mapfile -t recorded_pkg_names < <(grep -v '^[[:space:]]*$' "$recorded_pkg_list" 2>/dev/null || true)
+		for pkg in "${recorded_pkg_names[@]}"; do
+			extension_pkg_names+=("$pkg")
+		done
+	fi
+
 	local uninstall_args=()
-	for pkg in $PACKAGES; do
+	for pkg in "${extension_pkg_names[@]}"; do
 		echo "$ostree_pkg_list" | grep -xqF "$pkg" && uninstall_args+=("$pkg")
 	done
 	if [[ ${#uninstall_args[@]} -gt 0 ]]; then
@@ -491,6 +497,9 @@ uninstall_kata() {
 	set_status_uninstalled
 	echo "Uninstallation complete on node ${NODE_NAME}, restarting CRI-O"
 
+	# Clean up recorded package list
+	rm -f /host/etc/sandboxed-containers/installed-packages.list
+
 	# Restart CRI-O to drop the removed runtime configuration (same reason as
 	# install: reload does not rebuild the internal OCI handler map).
 	chroot /host systemctl restart crio
@@ -502,79 +511,235 @@ get_cloud_provider() {
 	echo "${CLOUD_PROVIDER:-}"
 }
 
-# Reads worker version label and extracts the OpenShift version (prefix before '_').
-get_worker_node_version_ibmcloud() {
-	local version
-	local raw_version
+# Reads worker version label and extracts the OpenShift version across cloud providers.
+# Supports AWS (ROSA/IPI), Azure (ARO/IPI), IBM Cloud (ROKS), GCP (OSD), and bare-metal/vSphere.
+get_worker_node_version() {
+	local raw_version=""
+	local provider="${CLOUD_PROVIDER:-}"
 
-	if ! raw_version="$(kubectl get "nodes/${NODE_NAME}" \
-		-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}')"; then
-		error "get_worker_node_version_ibmcloud: kubectl failed to read worker-version label on node ${NODE_NAME}"
-		return
-	fi
-
-	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: worker-version label is empty on node ${NODE_NAME}"
-		return
-	fi
-
-	# Extract the part before the first underscore
-	version="${raw_version%%_*}"
-
-	if [[ -z "${version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: cannot parse '${raw_version}' as an OpenShift version"
-		return
-	fi
-
-	echo "${version}"
-}
-
-# get_extension_image VERSION
-# Resolves the rhel-coreos-extensions image for a given release VERSION.
-get_extension_image() {
-	[[ -n ${1-} ]] || {
-		error "get_extension_image: usage: get_extension_image VERSION"
-		return
-	}
-
-	local version=$1
-	local image
-
-	if ! image="$(oc adm release info --image-for rhel-coreos-extensions "$version")"; then
-		error "get_extension_image: 'oc adm release info' failed for version: $version"
-		return
-	fi
-
-	if [[ -z "${image//[[:space:]]/}" ]]; then
-		error "get_extension_image: empty image string for version: $version"
-		return
-	fi
-
-	echo "${image}"
-}
-
-# FIXME : This logic should be moved into the Operator
-rpm-extensions() {
-	local provider
-	local extension_image
-
-	provider="$(get_cloud_provider)"
-
+	# 1. Check cloud-specific & managed cluster node labels in priority order
 	case "${provider}" in
+	aws)
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.rosa\.openshift\.io/version}' 2>/dev/null || true)"
+		;;
+	azure)
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.aro\.openshift\.io/version}' 2>/dev/null || true)"
+		if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+			raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+				-o jsonpath='{.metadata.labels.azure\.openshift\.io/version}' 2>/dev/null || true)"
+		fi
+		;;
 	ibmcloud)
-		local version
-		version="$(get_worker_node_version_ibmcloud)"
-		extension_image="$(get_extension_image $version)"
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}' 2>/dev/null || true)"
 		;;
-
-	*)
-		extension_image=$EXTENSION_IMAGE
-		;;
-
 	esac
 
+	# 2. Check universal managed OpenShift label (ROSA, ARO, OSD on GCP)
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.managed\.openshift\.com/version}' 2>/dev/null || true)"
+	fi
+
+	# 3. Check any provider-specific labels if CLOUD_PROVIDER was unset or provider-specific query returned empty
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}' 2>/dev/null || true)"
+	fi
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.rosa\.openshift\.io/version}' 2>/dev/null || true)"
+	fi
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.aro\.openshift\.io/version}' 2>/dev/null || true)"
+	fi
+
+	# 4. Try standard OpenShift node OS version label
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.node\.openshift\.io/os-version}' 2>/dev/null || true)"
+	fi
+
+	if [[ -n "${raw_version//[[:space:]]/}" ]]; then
+		# Extract version prefix before underscore (e.g. 4.20.44_openshift -> 4.20.44)
+		local version="${raw_version%%_*}"
+		echo "${version}"
+	fi
+}
+
+parse_image_reference() {
+	local json_file="$1"
+	local tag_pattern="$2"
+	if command -v python3 >/dev/null 2>&1; then
+		python3 -c '
+import json, sys, fnmatch
+pattern = sys.argv[2]
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+    tags = data.get("spec", {}).get("tags", [])
+    # 1. Exact match
+    for tag in tags:
+        if tag.get("name") == pattern:
+            print(tag.get("from", {}).get("name", ""))
+            sys.exit(0)
+    # 2. Glob / wildcard match (e.g. *-extensions)
+    for tag in tags:
+        if fnmatch.fnmatch(tag.get("name", ""), pattern):
+            print(tag.get("from", {}).get("name", ""))
+            sys.exit(0)
+except Exception:
+    pass
+' "$json_file" "$tag_pattern" 2>/dev/null || true
+	fi
+}
+
+parse_os_version_from_config() {
+	if command -v python3 >/dev/null 2>&1; then
+		python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    labels = data.get("config", {}).get("Labels", {}) or {}
+    ver = labels.get("org.opencontainers.image.version") or labels.get("version") or ""
+    print(ver)
+except Exception:
+    pass
+' 2>/dev/null || true
+	fi
+}
+
+resolve_extension_image_from_payload() {
+	local payload_ref="$1"
+	local expected_os_ver="${2:-}"
+	local auth_file="${3:-}"
+
+	local work_dir
+	work_dir="$(mktemp -d)"
+
+	local skopeo_cmd="skopeo copy --remove-signatures"
+	if [[ -n "$auth_file" && -f "$auth_file" ]]; then
+		skopeo_cmd+=" --authfile ${auth_file}"
+	fi
+
+	if ! $skopeo_cmd "docker://${payload_ref}" "dir:${work_dir}/rel" >/dev/null 2>&1; then
+		rm -rf "$work_dir"
+		return 1
+	fi
+
+	local ir_file="${work_dir}/image-references.json"
+	for layer in "${work_dir}"/rel/*; do
+		[[ "$layer" == *manifest.json || "$layer" == *version ]] && continue
+		if tar -tf "$layer" 2>/dev/null | grep -q 'release-manifests/image-references'; then
+			tar -xOf "$layer" release-manifests/image-references > "$ir_file" 2>/dev/null || true
+			break
+		fi
+	done
+
+	if [[ ! -s "$ir_file" ]]; then
+		rm -rf "$work_dir"
+		return 1
+	fi
+
+	local ext_image=""
+	local rhel_coreos_image
+	local target_tag="rhel-coreos-extensions"
+	if [[ -n "${expected_os_ver:-}" && "$expected_os_ver" =~ ^(10|500) ]]; then
+		target_tag="rhel-coreos-10-extensions"
+	fi
+
+	ext_image="$(parse_image_reference "$ir_file" "$target_tag")"
+
+	rhel_coreos_image="$(parse_image_reference "$ir_file" "rhel-coreos")"
+
+	if [[ -z "$ext_image" ]]; then
+		rm -rf "$work_dir"
+		return 1
+	fi
+
+	# If expected OS version is given and rhel-coreos image is present, verify OS version match
+	if [[ -n "$expected_os_ver" && -n "$rhel_coreos_image" ]]; then
+		local inspect_cmd="skopeo inspect --config"
+		if [[ -n "$auth_file" && -f "$auth_file" ]]; then
+			inspect_cmd+=" --authfile ${auth_file}"
+		fi
+
+		local payload_os_ver
+		payload_os_ver="$($inspect_cmd "docker://${rhel_coreos_image}" 2>/dev/null | parse_os_version_from_config || true)"
+
+		if [[ -z "$payload_os_ver" || "$payload_os_ver" != "$expected_os_ver" ]]; then
+			echo "Payload OS version (${payload_os_ver:-unknown}) does not match node OS version (${expected_os_ver}); skipping candidate ${payload_ref}" >&2
+			rm -rf "$work_dir"
+			return 1
+		else
+			echo "Payload OS version (${payload_os_ver}) matches node OS version (${expected_os_ver})" >&2
+		fi
+	fi
+
+	rm -rf "$work_dir"
+	echo "$ext_image"
+	return 0
+}
+
+rpm-extensions() {
+	local extension_image=""
+	local node_os_version=""
+
+	if [[ -f /host/etc/os-release ]]; then
+		node_os_version="$(grep '^OSTREE_VERSION=' /host/etc/os-release 2>/dev/null | cut -d"'" -f2 | tr -d '\"' || true)"
+		if [[ -z "$node_os_version" ]]; then
+			node_os_version="$(grep '^VERSION_ID=' /host/etc/os-release 2>/dev/null | cut -d"=" -f2 | tr -d '\"' || true)"
+		fi
+	fi
+
+	echo "Resolving extension image (node: ${NODE_NAME}, arch: ${ARCH}, os: ${node_os_version:-unknown})..."
+
+	local worker_version
+	worker_version="$(get_worker_node_version)"
+
+	local auth_json="/tmp/regauth/auth.json"
+	if [[ ! -f "$auth_json" && -f "/host/root/.docker/config.json" ]]; then
+		auth_json="/host/root/.docker/config.json"
+	elif [[ ! -f "$auth_json" && -f "/root/.config/containers/auth.json" ]]; then
+		auth_json="/root/.config/containers/auth.json"
+	fi
+
+	# 0. Check for explicit extension image override
+	if [[ "${EXTENSION_IMAGE_OVERRIDE:-false}" == "true" ]]; then
+		echo "Explicit extension image override configured: ${EXTENSION_IMAGE}"
+		extension_image="${EXTENSION_IMAGE}"
+	else
+		# 1. Try candidate from worker node version if available
+		if [[ -n "$worker_version" ]]; then
+			local candidate_payload="quay.io/openshift-release-dev/ocp-release:${worker_version}-${ARCH}"
+			echo "Attempting resolution from worker release payload candidate: ${candidate_payload}"
+			extension_image="$(resolve_extension_image_from_payload "$candidate_payload" "$node_os_version" "$auth_json" || true)"
+		fi
+
+		# 2. Try candidate from cluster RELEASE_IMAGE if candidate 1 did not resolve or match
+		if [[ -z "$extension_image" && -n "${RELEASE_IMAGE:-}" ]]; then
+			echo "Attempting resolution from cluster release payload: ${RELEASE_IMAGE}"
+			extension_image="$(resolve_extension_image_from_payload "${RELEASE_IMAGE}" "$node_os_version" "$auth_json" || true)"
+		fi
+
+		# 3. Fallback to operator default EXTENSION_IMAGE if neither candidate could be verified,
+		# but fail if RELEASE_IMAGE failed OS verification when node OS version is strictly known.
+		if [[ -z "$extension_image" ]]; then
+			if [[ -n "${RELEASE_IMAGE:-}" && -n "$node_os_version" ]]; then
+				echo "ERROR: Could not resolve extension image matching node OS version (${node_os_version}) from release payload (${RELEASE_IMAGE})" >&2
+				exit 1
+			fi
+			echo "Falling back to operator default EXTENSION_IMAGE: ${EXTENSION_IMAGE}"
+			extension_image="${EXTENSION_IMAGE}"
+		fi
+	fi
+
+	echo "Using extension image: ${extension_image}"
 	mkdir -p "/usr/share/rpm-ostree/extensions"
-	extract_container_image "$extension_image" "/usr/share/rpm-ostree/extensions" "/usr/share/rpm-ostree" "/tmp/regauth/auth.json"
+	extract_container_image "$extension_image" "/usr/share/rpm-ostree/extensions" "/usr/share/rpm-ostree" "$auth_json"
 }
 
 main() {
