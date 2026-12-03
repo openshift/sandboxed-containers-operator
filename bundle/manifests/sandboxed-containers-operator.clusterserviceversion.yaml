@@ -504,7 +504,7 @@ spec:
                 - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:835751bf1a3a81ed840257ac4eab7cd0c498578285c8bfd7bb89e840f24b15b7
                 - name: RELATED_IMAGE_COCO_CONSOLE_PLUGIN
-                  value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:11a429b6cc47f1ea6aee13a74ae3afbcd5602ab1f9bbbe7bb201885d20766436
+                  value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:edb76b371181eb50424a32eea946998928b1b38674a410b134545c34ba4a85bc
                 envFrom:
                 - secretRef:
                     name: peer-pods-secret
@@ -660,7 +660,7 @@ spec:
     name: storage-helper
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:835751bf1a3a81ed840257ac4eab7cd0c498578285c8bfd7bb89e840f24b15b7
     name: osc-console-plugin
-  - image: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:11a429b6cc47f1ea6aee13a74ae3afbcd5602ab1f9bbbe7bb201885d20766436
+  - image: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:edb76b371181eb50424a32eea946998928b1b38674a410b134545c34ba4a85bc
     name: coco-console-plugin
   replaces: sandboxed-containers-operator.v1.13.1
   version: 1.14.0
