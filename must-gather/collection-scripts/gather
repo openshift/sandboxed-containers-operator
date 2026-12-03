@@ -1,5 +1,7 @@
 #!/bin/bash
 
+source "$(dirname "${BASH_SOURCE[0]}")/gather_common"
+
 # Resource list
 resources=()
 
@@ -19,6 +21,18 @@ for resource in "${resources[@]}"; do
     echo "Inspecting resource ${resource}..."
     /usr/bin/oc adm inspect --dest-dir must-gather --all-namespaces "${resource}" &> /dev/null
 done
+
+# oc adm inspect collects Secrets with their data (registry credentials,
+# TLS keys, the OLM CA key). Keep the objects and their key names, but
+# drop the values, so the leak detection does not flag the archive.
+redact_rc=0
+redact_secret_data "${BASE_COLLECTION_PATH}" || redact_rc=$?
+if [[ $redact_rc -ne 0 ]]; then
+    log_error "Redacting Secret data from the oc adm inspect output" \
+              "redact_secret_data ${BASE_COLLECTION_PATH}" \
+              "$redact_rc" \
+              ""
+fi
 
 # Collect CRDs
 /usr/bin/gather_crds
