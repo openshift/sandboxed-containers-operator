@@ -507,57 +507,6 @@ get_cloud_provider() {
 	echo "${CLOUD_PROVIDER:-}"
 }
 
-# Reads worker version label and extracts the OpenShift version (prefix before '_').
-get_worker_node_version_ibmcloud() {
-	local version
-	local raw_version
-
-	if ! raw_version="$(kubectl get "nodes/${NODE_NAME}" \
-		-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}')"; then
-		error "get_worker_node_version_ibmcloud: kubectl failed to read worker-version label on node ${NODE_NAME}"
-		return
-	fi
-
-	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: worker-version label is empty on node ${NODE_NAME}"
-		return
-	fi
-
-	# Extract the part before the first underscore
-	version="${raw_version%%_*}"
-
-	if [[ -z "${version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: cannot parse '${raw_version}' as an OpenShift version"
-		return
-	fi
-
-	echo "${version}"
-}
-
-# get_extension_image VERSION
-# Resolves the rhel-coreos-extensions image for a given release VERSION.
-get_extension_image() {
-	[[ -n ${1-} ]] || {
-		error "get_extension_image: usage: get_extension_image VERSION"
-		return
-	}
-
-	local version=$1
-	local image
-
-	if ! image="$(oc adm release info --image-for rhel-coreos-extensions "$version")"; then
-		error "get_extension_image: 'oc adm release info' failed for version: $version"
-		return
-	fi
-
-	if [[ -z "${image//[[:space:]]/}" ]]; then
-		error "get_extension_image: empty image string for version: $version"
-		return
-	fi
-
-	echo "${image}"
-}
-
 # FIXME : This logic should be moved into the Operator
 rpm-extensions() {
 	local provider
@@ -566,12 +515,6 @@ rpm-extensions() {
 	provider="$(get_cloud_provider)"
 
 	case "${provider}" in
-	ibmcloud)
-		local version
-		version="$(get_worker_node_version_ibmcloud)"
-		extension_image="$(get_extension_image $version)"
-		;;
-
 	*)
 		# Both OCP 4 and OCP 5 can run either RHEL base, so the node's
 		# RHCOS selects the extension set, not the OCP version:
