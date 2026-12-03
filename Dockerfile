@@ -1,5 +1,5 @@
 # UBI 9 minimal build image — node/npm plus awk/bash/tar is all the yarn build needs.
-FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9-1795236120 AS build-main
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9-1796214265 AS build-main
 USER root
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 WORKDIR /usr/src/app
@@ -14,7 +14,7 @@ RUN LOCAL_YARN="node $(awk '/yarnPath:/{print $2}' .yarnrc.yml)" && \
     $LOCAL_YARN build
 
 # RHEL 9 nginx with OpenSSL 3.5 (ML-KEM), so the chart's PQC ssl_ecdh_curve defaults work.
-FROM registry.access.redhat.com/ubi9/nginx-126:9.9-1795267041
+FROM registry.access.redhat.com/ubi9/nginx-126:9.9-1796261424
 # The operator (and this repo's Helm chart) render nginx.conf with
 # `root /usr/share/nginx/html`, a directory owned by the nginx RPM. Serve the
 # build from there by adding files only: deleting or replacing RPM-installed
