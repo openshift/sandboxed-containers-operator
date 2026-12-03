@@ -431,6 +431,17 @@ collect_vc_runtime_data() {
         oc cp "$1:/host/run/vc/" "${VC_STAGING:?}/" -n node-gather
     }
 
+    # Remove the staging directory. A failure is recorded but does not
+    # change the outcome: the staging tree lives outside the collection
+    # tree and never reaches the archive.
+    remove_staging() {
+        rm -rf "${staging}" || \
+            log_error "Removing staging directory for sandboxed containers runtime data for node $node" \
+                      "rm -rf ${staging}" \
+                      "$?" \
+                      ""
+    }
+
     # Capture the status directly: "if ! cmd; then ... $?" would always
     # see the negated status (0), losing the real failure/timeout code.
     local cp_rc=0
@@ -442,7 +453,7 @@ collect_vc_runtime_data() {
                   "$cp_rc" \
                   "$output"
         # The copy failed: drop the partial tree and publish nothing.
-        rm -rf "${staging}"
+        remove_staging
         return 1
     fi
 
@@ -454,7 +465,7 @@ collect_vc_runtime_data() {
         # The data could not be sanitized: drop it. It lives outside the
         # collection tree, so even a failed removal cannot package
         # unredacted tokens (KATA-6494).
-        rm -rf "${staging}"
+        remove_staging
         log_error "Redacting tokens in sandboxed containers runtime data for node $node" \
                   "redact_token_fields ${staging}" \
                   "$redact_rc" \
@@ -468,7 +479,10 @@ collect_vc_runtime_data() {
     mkdir -p "$(dirname "${vc_path}")"
     mv "${staging}" "${vc_path}" || publish_rc=$?
     if [[ $publish_rc -ne 0 ]]; then
-        rm -rf "${staging}"
+        # A cross-filesystem mv may already have copied part (or all) of
+        # the tree before failing, so remove the destination as well.
+        rm -rf "${vc_path}"
+        remove_staging
         log_error "Publishing sandboxed containers runtime data for node $node" \
                   "mv ${staging} ${vc_path}" \
                   "$publish_rc" \

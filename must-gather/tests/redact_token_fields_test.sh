@@ -35,6 +35,9 @@ assert_not_contains() {  # description haystack needle
 assert_identical() {  # description file1 file2
     if cmp -s "$2" "$3"; then ok "$1"; else bad "$1 ($2 and $3 differ)"; fi
 }
+assert_valid_json() {  # description string
+    if echo "$2" | jq -e . >/dev/null 2>&1; then ok "$1"; else bad "$1 (not valid JSON)"; fi
+}
 
 # Fake node state, mirroring the layout and content observed in KATA-6494:
 # nodes/<worker>/run/vc/sbs/<sandbox-id>/<container-id>/persist.json
@@ -134,10 +137,13 @@ assert_not_contains "pretty persist.json: token value is gone" "$persist" "50c2f
 assert_contains "pretty persist.json: Token marked redacted" "$persist" '"Token": "<redacted>"'
 assert_contains "pretty persist.json: other fields preserved" "$persist" '"StartTime": "2026-11-17T05:40:02.747023792Z"'
 assert_contains "pretty persist.json: container state preserved" "$persist" '"Pid": 12347'
+assert_valid_json "pretty persist.json: valid JSON" "$persist"
+assert_valid_json "compact persist.json: valid JSON" "$compact"
 assert_contains "compact persist.json: lowercase token marked redacted" "$compact" '"token":"<redacted>"'
 assert_contains "escaped quote: value fully redacted" "$escaped" '"Token":"<redacted>"'
 assert_not_contains "escaped quote: no partial value left" "$escaped" "quote-token-value"
 assert_contains "escaped quote: JSON stays valid" "$escaped" '"Pid":1}'
+assert_valid_json "escaped quote: valid JSON" "$escaped"
 assert_contains "uppercase: TOKEN marked redacted" "$uppercase" '"TOKEN":"<redacted>"'
 assert_not_contains "uppercase: value gone" "$uppercase" "uppercase-token-value"
 escaped_name=$(cat "$vc/sbs/77aa31bc/other-container/escaped-name.json")
@@ -145,12 +151,15 @@ assert_contains "escaped field name: value marked redacted" "$escaped_name" '"To
 assert_not_contains "escaped field name: value gone" "$escaped_name" "escaped-name-token-value"
 assert_contains "escapes in values preserved verbatim" "$escaped_name" 'value with \u0054 escape'
 assert_contains "escaped field name: JSON stays valid" "$escaped_name" '"Pid":1}'
+assert_valid_json "escaped field name: valid JSON" "$escaped_name"
 non_ascii=$(cat "$vc/sbs/77aa31bc/other-container/non-ascii-escape.json")
 assert_contains "non-ascii escape: value preserved" "$non_ascii" "non-ascii-escape-value"
 assert_contains "non-ascii escape: field name unchanged" "$non_ascii" '\u0154oken'
+assert_valid_json "non-ascii escape: valid JSON" "$non_ascii"
 assert_contains "multiline: value marked redacted" "$multiline" '"<redacted>"'
 assert_not_contains "multiline: value gone" "$multiline" "multiline-token-value"
 assert_contains "multiline: JSON stays valid" "$multiline" '"Pid": -1'
+assert_valid_json "multiline: valid JSON" "$multiline"
 assert_identical "value string Token is preserved" "$temp_dir/value-is-token.orig" "$vc/hypervisor/value-is-token.json"
 assert_identical "token-free json is byte-identical" "$temp_dir/no-tokens.orig" "$vc/hypervisor/no-tokens.json"
 assert_contains "non-json files are untouched" "$log" "not json, ignore me"
