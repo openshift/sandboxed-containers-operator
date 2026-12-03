@@ -1,0 +1,164 @@
+[
+  {
+    "type": "console.flag/model",
+    "properties": {
+      "flag": "OSC_KATACONFIG",
+      "model": {
+        "group": "kataconfiguration.openshift.io",
+        "version": "v1",
+        "kind": "KataConfig"
+      }
+    }
+  },
+  {
+    "type": "console.model-metadata",
+    "properties": {
+      "model": {
+        "group": "kataconfiguration.openshift.io",
+        "version": "v1",
+        "kind": "KataConfig"
+      },
+      "abbr": "KC",
+      "label": "KataConfig",
+      "labelPlural": "KataConfigs",
+      "color": "#0066cc"
+    }
+  },
+  {
+    "type": "console.navigation/section",
+    "properties": {
+      "id": "sandboxes",
+      "perspective": "admin",
+      "name": "%plugin__osc-openshift-console-plugin~Kata Sandboxes%",
+      "insertAfter": "workloads"
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "sandboxes-overview",
+      "section": "sandboxes",
+      "name": "%plugin__osc-openshift-console-plugin~Overview%",
+      "href": "/sandboxes/overview",
+      "perspective": "admin"
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "sandboxes-setup",
+      "section": "sandboxes",
+      "name": "%plugin__osc-openshift-console-plugin~Setup%",
+      "href": "/sandboxes/setup",
+      "perspective": "admin",
+      "startsWith": ["sandboxes/setup"]
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "sandboxes-workloads",
+      "section": "sandboxes",
+      "name": "%plugin__osc-openshift-console-plugin~Workloads%",
+      "href": "/sandboxes/workloads",
+      "perspective": "admin",
+      "startsWith": ["sandboxes/workloads"]
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "sandboxes-runtime-classes",
+      "section": "sandboxes",
+      "name": "%plugin__osc-openshift-console-plugin~Runtime classes%",
+      "href": "/sandboxes/runtime-classes",
+      "perspective": "admin"
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes",
+      "component": { "$codeRef": "SandboxesOverviewRedirect" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/overview",
+      "component": { "$codeRef": "SandboxesOverview" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/workloads",
+      "component": { "$codeRef": "SandboxWorkloadsList" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/workloads/~new",
+      "component": { "$codeRef": "CreateSandboxWorkload" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/workloads/:kind/:ns/:name",
+      "component": { "$codeRef": "SandboxWorkloadDetail" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/runtime-classes",
+      "component": { "$codeRef": "RuntimeClassesList" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/setup",
+      "component": { "$codeRef": "OscSetup" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/setup/kataconfig",
+      "component": { "$codeRef": "KataConfigWizard" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/sandboxes/setup/peer-pods",
+      "component": { "$codeRef": "PeerPodsConfigWizard" }
+    },
+    "flags": { "required": ["OSC_KATACONFIG"] }
+  }
+]

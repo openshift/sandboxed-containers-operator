@@ -1,0 +1,195 @@
+.osc-openshift-console-plugin__stat {
+  text-align: center;
+}
+
+.osc-openshift-console-plugin__stat--clickable {
+  cursor: pointer;
+  transition: box-shadow 0.15s ease-in-out;
+}
+
+.osc-openshift-console-plugin__stat--clickable:hover {
+  box-shadow: var(--pf-t--global--box-shadow--md);
+}
+
+.osc-openshift-console-plugin__stat-value {
+  font-size: var(--pf-t--global--font--size--2xl, 1.5rem);
+  font-weight: var(--pf-t--global--font--weight--body--bold, 700);
+}
+
+.osc-openshift-console-plugin__stat-label {
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.osc-openshift-console-plugin__mono {
+  font-family: var(--pf-t--global--font--family--mono, monospace);
+  font-size: var(--pf-t--global--font--size--sm, 0.875rem);
+}
+
+.osc-openshift-console-plugin__muted {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--sm, 0.875rem);
+}
+
+.osc-openshift-console-plugin__mt {
+  margin-block-start: var(--pf-t--global--spacer--md, 1rem);
+}
+
+.osc-openshift-console-plugin__mb {
+  margin-block-end: var(--pf-t--global--spacer--md, 1rem);
+}
+
+.osc-openshift-console-plugin__rc-card {
+  block-size: 100%;
+  cursor: pointer;
+}
+
+.osc-openshift-console-plugin__rc-selected {
+  outline: var(--pf-t--global--border--width--regular, 2px) solid
+    var(--pf-t--global--border--color--brand--default);
+}
+
+.osc-openshift-console-plugin__ns-list {
+  max-block-size: 18rem;
+  overflow-y: auto;
+}
+
+.osc-openshift-console-plugin__node-list {
+  max-block-size: 14rem;
+  overflow-y: auto;
+  padding: var(--pf-t--global--spacer--sm, 0.5rem);
+  border: var(--pf-t--global--border--width--regular, 1px) solid
+    var(--pf-t--global--border--color--default);
+  border-radius: var(--pf-t--global--border--radius--small, 3px);
+}
+
+.osc-openshift-console-plugin__spark {
+  display: block;
+  margin-block-start: var(--pf-t--global--spacer--sm, 0.5rem);
+}
+
+.osc-openshift-console-plugin__health-bar {
+  display: flex;
+  block-size: var(--pf-t--global--spacer--sm, 0.5rem);
+  border-radius: var(--pf-t--global--border--radius--small, 3px);
+  overflow: hidden;
+}
+
+.osc-openshift-console-plugin__health-segment--healthy {
+  background-color: var(--pf-t--global--icon--color--status--success--default);
+}
+
+.osc-openshift-console-plugin__health-segment--warning {
+  background-color: var(--pf-t--global--icon--color--status--warning--default);
+}
+
+.osc-openshift-console-plugin__health-segment--error {
+  background-color: var(--pf-t--global--icon--color--status--danger--default);
+}
+
+.osc-openshift-console-plugin__detail-tabs {
+  margin-block-start: var(--pf-t--global--spacer--md, 1rem);
+}
+
+/* Monaco needs an explicit height on an ancestor or it collapses. */
+.osc-openshift-console-plugin__yaml {
+  block-size: 36rem;
+}
+
+/*
+ * ResourceYAMLEditor's internal wrappers render with zero height, so Monaco
+ * measures 5px at mount. Stretch them to fill our fixed-height wrapper.
+ * Both selectors are scoped under .osc-openshift-console-plugin__yaml, so they cannot affect
+ * console pages outside this plugin's YAML tab.
+ */
+/* stylelint-disable-next-line selector-disallowed-list */
+.osc-openshift-console-plugin__yaml .pf-v6-c-multiple-file-upload {
+  block-size: 100%;
+}
+
+/* stylelint-disable-next-line selector-disallowed-list */
+.osc-openshift-console-plugin__yaml .co-file-dropzone {
+  block-size: 100%;
+}
+
+.osc-openshift-console-plugin__breadcrumb-section {
+  padding-block-end: 0;
+}
+
+.osc-openshift-console-plugin__event-message {
+  max-inline-size: 40rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+.osc-openshift-console-plugin__icon-warning {
+  color: var(--pf-t--global--icon--color--status--warning--default);
+}
+
+.osc-openshift-console-plugin__icon-info {
+  color: var(--pf-t--global--icon--color--status--info--default);
+}
+
+.osc-openshift-console-plugin__icon-success {
+  color: var(--pf-t--global--icon--color--status--success--default);
+}
+
+/* Numbered, connected step list used by the build guides. */
+.osc-openshift-console-plugin__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.osc-openshift-console-plugin__step {
+  position: relative;
+  display: flex;
+  gap: var(--pf-t--global--spacer--md, 1rem);
+  padding-block-end: var(--pf-t--global--spacer--lg, 1.5rem);
+}
+
+.osc-openshift-console-plugin__step:last-child {
+  padding-block-end: 0;
+}
+
+/* Vertical connector from this step's number down to the next. */
+.osc-openshift-console-plugin__step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-block: 1.75rem 0;
+  inset-inline-start: 0.875rem;
+  inline-size: var(--pf-t--global--border--width--regular, 1px);
+  background-color: var(--pf-t--global--border--color--default);
+  transform: translateX(-50%);
+}
+
+.osc-openshift-console-plugin__step-num {
+  flex: 0 0 auto;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: var(--pf-t--global--border--width--regular, 1px) solid
+    var(--pf-t--global--border--color--brand--default);
+  color: var(--pf-t--global--border--color--brand--default);
+  font-weight: var(--pf-t--global--font--weight--body--bold, 700);
+  font-size: var(--pf-t--global--font--size--sm, 0.875rem);
+  background-color: var(--pf-t--global--background--color--primary--default);
+}
+
+.osc-openshift-console-plugin__step-body {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.osc-openshift-console-plugin__step-title {
+  font-weight: var(--pf-t--global--font--weight--body--bold, 700);
+  margin-block-end: var(--pf-t--global--spacer--xs, 0.25rem);
+}
+
+.osc-openshift-console-plugin__step-cmd {
+  margin-block-start: var(--pf-t--global--spacer--sm, 0.5rem);
+}

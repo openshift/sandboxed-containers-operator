@@ -1,0 +1,57 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "groupSingleUpdates": true,
+  "packageRules": [
+    {
+      "description": "Group all linter and formatter updates",
+      "groupName": "linters and formatters",
+      "matchPackageNames": ["/eslint/", "/stylelint/", "/prettier/", "globals"]
+    },
+    {
+      "description": "Group PatternFly updates (they release together)",
+      "groupName": "PatternFly",
+      "matchPackageNames": ["@patternfly/{/,}**"]
+    },
+    {
+      "description": "Group build tooling updates",
+      "matchPackageNames": [
+        "webpack",
+        "webpack-cli",
+        "webpack-dev-server",
+        "css-loader",
+        "style-loader",
+        "@swc/core",
+        "@swc/jest",
+        "swc-loader",
+        "copy-webpack-plugin",
+        "fork-ts-checker-webpack-plugin"
+      ],
+      "groupName": "build tooling"
+    },
+    {
+      "description": "Group i18n runtime dependencies (react-i18next must stay compatible with i18next)",
+      "groupName": "i18n",
+      "matchPackageNames": ["i18next", "react-i18next"]
+    },
+    {
+      "description": "Group type definition updates",
+      "groupName": "type definitions",
+      "matchPackageNames": ["@types/{/,}**"]
+    },
+    {
+      "description": "Group test tooling updates",
+      "groupName": "testing-library",
+      "matchPackageNames": ["@testing-library/{/,}**"]
+    },
+    {
+      "description": "Group GitHub Actions workflow updates",
+      "groupName": "github actions",
+      "matchManagers": ["github-actions"]
+    },
+    {
+      "description": "Group container base image updates (Dockerfile and Helm values)",
+      "matchManagers": ["dockerfile", "helm-values"],
+      "groupName": "container base images"
+    }
+  ]
+}
