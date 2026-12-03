@@ -462,3 +462,97 @@ collect_vc_runtime_data() {
     fi
     return 0
 }
+
+# Redact the data of Secret objects in the YAML files under a directory,
+# recursively.
+#
+# oc adm inspect (run by the gather entry script on the OLM and
+# marketplace namespaces) collects Secrets with their data: registry
+# credentials (.dockercfg), serving TLS keys and the OLM CA key. The
+# leak detection strikes the whole must-gather archive when it finds
+# them, so keep the Secret objects and their key names — which is what
+# matters for diagnostics — and replace the values of the data and
+# stringData maps with a placeholder, the same way the peer-pods secret
+# is only collected by key names.
+#
+# Files without a kind: Secret document are left untouched.
+#
+# Usage: redact_secret_data <directory>
+# Returns non-zero when the file list cannot be collected or when any
+# file cannot be processed or replaced.
+redact_secret_data() {
+    local dir="$1"
+    local file
+    local list
+    local tmp_out
+    local rc=0
+
+    # A missing directory means nothing was collected; that is not an error.
+    if [[ ! -d "$dir" ]]; then
+        return 0
+    fi
+
+    # Collect the file list up front so find failures are not hidden (see
+    # redact_token_fields).
+    list=$(mktemp 2>/dev/null) || list="/tmp/redact_secret_files_$$"
+    if ! find "$dir" -type f -name '*.yaml' -print0 >"$list"; then
+        rm -f "$list"
+        return 1
+    fi
+
+    while IFS= read -r -d '' file; do
+        # Only rewrite files that actually contain a Secret document.
+        # grep: 0 = match, 1 = no match, 2 = error (e.g. unreadable file).
+        grep -q '^kind: Secret' "$file" 2>/dev/null
+        grep_rc=$?
+        if [[ $grep_rc -eq 1 ]]; then
+            continue
+        fi
+        if [[ $grep_rc -ne 0 ]]; then
+            rc=1
+            continue
+        fi
+        # A unique temporary name in the same directory (see
+        # redact_token_fields).
+        tmp_out=$(mktemp "${file}.redacting.XXXXXX") || { rc=1; continue; }
+        if ! awk '
+            # Sanitize kind: Secret documents of a multi-document YAML
+            # stream: keep the data/stringData keys, replace their values
+            # with <redacted>. Everything else is copied verbatim.
+            /^---[[:space:]]*$/ { in_secret = 0; in_data = 0; print; next }
+            /^[[:space:]]*$/    { print; next }
+            /^kind:[[:space:]]*Secret([[:space:]]|$)/ { in_secret = 1; print; next }
+            in_secret && $0 ~ /^[[:space:]]*(data|stringData):/ {
+                data_indent = match($0, /[^[:space:]]/) - 1
+                in_data = 1
+                print
+                next
+            }
+            in_data {
+                line_indent = match($0, /[^[:space:]]/) - 1
+                if (line_indent <= data_indent) {
+                    in_data = 0
+                    # fall through to the verbatim copy below
+                } else if ($0 ~ /^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*/) {
+                    sub(/:[[:space:]].*$/, ": <redacted>")
+                    print
+                    next
+                } else {
+                    print
+                    next
+                }
+            }
+            { print }
+        ' "$file" >"$tmp_out"; then
+            rm -f "$tmp_out"
+            rc=1
+            continue
+        fi
+        if ! mv "$tmp_out" "$file"; then
+            rm -f "$tmp_out"
+            rc=1
+        fi
+    done <"$list"
+    rm -f "$list"
+    return "$rc"
+}
