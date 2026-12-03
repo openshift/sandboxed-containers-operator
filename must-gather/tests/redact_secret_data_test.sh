@@ -78,6 +78,43 @@ type: Opaque
 data: {}
 EOF
 
+# The shape oc adm inspect actually produces: an "items:" list whose
+# entries are Secrets, with the fields at the item indent and data:
+# before kind: (oc sorts fields alphabetically). A ConfigMap item sits
+# in the same list and must keep its data.
+cat > "$tree/namespaces/openshift-marketplace/core/secrets-list.yaml" <<'EOF'
+---
+apiVersion: v1
+items:
+- apiVersion: v1
+  data:
+    .dockercfg: LS1ic2RlZmF1bHQtdG9rZW4tLS0K
+  kind: Secret
+  metadata:
+    name: builder-dockercfg-abcde
+    ownerReferences:
+    - apiVersion: v1
+      kind: ServiceAccount
+      name: builder
+  type: kubernetes.io/dockercfg
+- apiVersion: v1
+  data:
+    tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==
+    tls.key: LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQo=
+  kind: Secret
+  metadata:
+    name: olm-operator-serving-cert
+  type: kubernetes.io/tls
+- apiVersion: v1
+  data:
+    entry: config-diagnostic-value
+  kind: ConfigMap
+  metadata:
+    name: list-configmap
+kind: SecretList
+metadata: {}
+EOF
+
 # A file without any Secret must stay byte-identical.
 cat > "$tree/nested/deep/configmaps.yaml" <<'EOF'
 ---
@@ -110,6 +147,7 @@ rc=0
 redact_secret_data "$tree" || rc=$?
 
 secrets=$(cat "$tree/namespaces/openshift-marketplace/core/secrets.yaml")
+secret_list=$(cat "$tree/namespaces/openshift-marketplace/core/secrets-list.yaml")
 
 assert_contains "tls.crt value redacted" "$secrets" 'tls.crt: <redacted>'
 assert_contains "tls.key value redacted" "$secrets" 'tls.key: <redacted>'
@@ -121,6 +159,14 @@ assert_contains "stringData value redacted" "$secrets" "password: <redacted>"
 assert_not_contains "stringData plaintext gone" "$secrets" "hunter2"
 assert_contains "empty data map unchanged" "$secrets" "data: {}"
 assert_contains "Secret objects kept" "$secrets" "name: tls-secret"
+
+assert_contains "list: dockercfg redacted" "$secret_list" '.dockercfg: <redacted>'
+assert_contains "list: tls.key redacted" "$secret_list" 'tls.key: <redacted>'
+assert_not_contains "list: secret base64 gone" "$secret_list" "LS0tLS1CRUdJTiBSU0E"
+assert_contains "list: Secret items kept" "$secret_list" "name: builder-dockercfg-abcde"
+assert_contains "list: ownerReferences kept" "$secret_list" "kind: ServiceAccount"
+assert_contains "list: ConfigMap item data preserved" "$secret_list" "entry: config-diagnostic-value"
+assert_contains "list: SecretList container kept" "$secret_list" "kind: SecretList"
 assert_identical "Secret-free file is byte-identical" "$temp_dir/configmaps.orig" "$tree/nested/deep/configmaps.yaml"
 
 # no temporary files left behind
@@ -136,9 +182,11 @@ if [[ $run_permission_tests -eq 1 ]]; then
     else
         bad "unreadable file makes redaction fail (rc=0)"
     fi
-    chmod 644 "$tree/nested/locked.yaml"
-    assert_contains "unreadable file content unchanged" \
-        "$(cat "$tree/nested/locked.yaml")" "locked-value"
+    if [[ ! -e "$tree/nested/locked.yaml" ]]; then
+        ok "file that cannot be redacted is dropped"
+    else
+        bad "file that cannot be redacted is dropped (still present)"
+    fi
 else
     if [[ $rc -ne 0 ]]; then
         bad "redaction should succeed when all files are readable (rc=$rc)"
