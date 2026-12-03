@@ -258,7 +258,9 @@ redact_token_fields() {
 
     # Collect the file list up front: iterating over a process substitution
     # would silently drop find's exit status and hide traversal failures.
-    list=$(mktemp 2>/dev/null) || list="/tmp/redact_token_files_$$"
+    # The fallback name includes $RANDOM so that parallel workers sharing
+    # $$ cannot collide on it.
+    list=$(mktemp 2>/dev/null) || list="/tmp/redact_token_files_$$.$RANDOM"
     if ! find "$dir" -type f -name '*.json' -print0 >"$list"; then
         rm -f "$list"
         return 1
@@ -416,11 +418,24 @@ collect_vc_runtime_data() {
         return 1
     fi
 
+    # Each copy attempt starts from an empty staging directory: a timed
+    # out attempt may leave partial files behind, and a retry must not
+    # publish them along with the fresh data. The helper runs as a shell
+    # function under exec_with_retry (see exec_with_timeout) and gets
+    # the staging path through the environment.
+    export VC_STAGING="$staging"
+    # shellcheck disable=SC2329 # invoked by name through exec_with_retry
+    copy_vc_state() {
+        rm -rf "${VC_STAGING:?}"
+        mkdir -p "${VC_STAGING:?}"
+        oc cp "$1:/host/run/vc/" "${VC_STAGING:?}/" -n node-gather
+    }
+
     # Capture the status directly: "if ! cmd; then ... $?" would always
     # see the negated status (0), losing the real failure/timeout code.
     local cp_rc=0
     local output
-    output=$(exec_with_retry oc cp "$pod:/host/run/vc/" "${staging}/" -n node-gather 2>&1) || cp_rc=$?
+    output=$(exec_with_retry copy_vc_state "$pod" 2>&1) || cp_rc=$?
     if [[ $cp_rc -ne 0 ]]; then
         log_error "Copying sandboxed containers runtime data for node $node" \
                   "oc cp $pod:/host/run/vc/ ${staging} -n node-gather" \
@@ -475,7 +490,13 @@ collect_vc_runtime_data() {
 # stringData maps with a placeholder, the same way the peer-pods secret
 # is only collected by key names.
 #
-# Files without a kind: Secret document are left untouched.
+# oc emits Secrets in two shapes, both handled here: standalone
+# documents with a column-zero "kind: Secret", and "items:" lists whose
+# entries are Secrets — there the fields sit at the item indent, and
+# because oc sorts them alphabetically, "data:" comes before "kind:",
+# so the kind of the enclosing block is found by looking ahead from the
+# data: line. Files without a Secret are left untouched, and a file
+# that cannot be processed is dropped rather than shipped unredacted.
 #
 # Usage: redact_secret_data <directory>
 # Returns non-zero when the file list cannot be collected or when any
@@ -493,8 +514,9 @@ redact_secret_data() {
     fi
 
     # Collect the file list up front so find failures are not hidden (see
-    # redact_token_fields).
-    list=$(mktemp 2>/dev/null) || list="/tmp/redact_secret_files_$$"
+    # redact_token_fields). The fallback name includes $RANDOM so that
+    # parallel workers sharing $$ cannot collide on it.
+    list=$(mktemp 2>/dev/null) || list="/tmp/redact_secret_files_$$.$RANDOM"
     if ! find "$dir" -type f -name '*.yaml' -print0 >"$list"; then
         rm -f "$list"
         return 1
@@ -503,53 +525,81 @@ redact_secret_data() {
     while IFS= read -r -d '' file; do
         # Only rewrite files that actually contain a Secret document.
         # grep: 0 = match, 1 = no match, 2 = error (e.g. unreadable file).
-        grep -q '^kind: Secret' "$file" 2>/dev/null
+        grep -q 'kind: Secret' "$file" 2>/dev/null
         grep_rc=$?
         if [[ $grep_rc -eq 1 ]]; then
             continue
         fi
         if [[ $grep_rc -ne 0 ]]; then
+            # The file cannot be read: it may contain Secrets, so it must
+            # not reach the archive.
+            rm -f "$file"
             rc=1
             continue
         fi
         # A unique temporary name in the same directory (see
         # redact_token_fields).
-        tmp_out=$(mktemp "${file}.redacting.XXXXXX") || { rc=1; continue; }
+        tmp_out=$(mktemp "${file}.redacting.XXXXXX") || { rm -f "$file"; rc=1; continue; }
         if ! awk '
-            # Sanitize kind: Secret documents of a multi-document YAML
-            # stream: keep the data/stringData keys, replace their values
-            # with <redacted>. Everything else is copied verbatim.
-            /^---[[:space:]]*$/ { in_secret = 0; in_data = 0; print; next }
-            /^[[:space:]]*$/    { print; next }
-            /^kind:[[:space:]]*Secret([[:space:]]|$)/ { in_secret = 1; print; next }
-            in_secret && $0 ~ /^[[:space:]]*(data|stringData):/ {
-                data_indent = match($0, /[^[:space:]]/) - 1
-                in_data = 1
-                print
-                next
+            # Replace the values of the data/stringData maps of Secret
+            # objects with <redacted>, keeping the keys. Everything else
+            # is copied verbatim.
+            function indent_of(s) { return match(s, /[^[:space:]]/) - 1 }
+            # Is the block enclosing line $1 (a data: line at indent $2) a
+            # Secret? oc sorts fields alphabetically, so kind: usually comes
+            # after data:; look ahead for it first, then backward for
+            # hand-ordered documents. Both scans stop at block boundaries.
+            function block_is_secret(i, ind,    j, l) {
+                for (j = i + 1; j <= n; j++) {
+                    l = lines[j]
+                    if (l ~ /^[[:space:]]*$/) continue
+                    if (l ~ /^---/ || indent_of(l) < ind || l ~ /^[[:space:]]*-/) break
+                    if (indent_of(l) == ind && l ~ /^[[:space:]]*kind:/) {
+                        return (l ~ /^[[:space:]]*kind:[[:space:]]*Secret([[:space:]]|$)/)
+                    }
+                }
+                for (j = i - 1; j >= 1; j--) {
+                    l = lines[j]
+                    if (l ~ /^[[:space:]]*$/) continue
+                    if (l ~ /^---/ || indent_of(l) < ind || l ~ /^[[:space:]]*-/) break
+                    if (indent_of(l) == ind && l ~ /^[[:space:]]*kind:/) {
+                        return (l ~ /^[[:space:]]*kind:[[:space:]]*Secret([[:space:]]|$)/)
+                    }
+                }
+                return 0
             }
-            in_data {
-                line_indent = match($0, /[^[:space:]]/) - 1
-                if (line_indent <= data_indent) {
-                    in_data = 0
-                    # fall through to the verbatim copy below
-                } else if ($0 ~ /^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*/) {
-                    sub(/:[[:space:]].*$/, ": <redacted>")
-                    print
-                    next
-                } else {
-                    print
-                    next
+            { lines[NR] = $0 }
+            END {
+                n = NR
+                for (i = 1; i <= n; i++) {
+                    line = lines[i]
+                    if (line ~ /^[[:space:]]*(data|stringData):[[:space:]]*$/ && \
+                        block_is_secret(i, indent_of(line))) {
+                        print line
+                        j = i + 1
+                        while (j <= n) {
+                            nxt = lines[j]
+                            if (nxt ~ /^[[:space:]]*$/) { print nxt; j++; continue }
+                            if (nxt ~ /^---/ || indent_of(nxt) <= indent_of(line)) break
+                            if (nxt ~ /^[[:space:]]*[^#[:space:]][^:]*:[[:space:]].*/) {
+                                sub(/:[[:space:]].*$/, ": <redacted>", nxt)
+                            }
+                            print nxt
+                            j++
+                        }
+                        i = j - 1
+                    } else {
+                        print line
+                    }
                 }
             }
-            { print }
         ' "$file" >"$tmp_out"; then
-            rm -f "$tmp_out"
+            rm -f "$tmp_out" "$file"
             rc=1
             continue
         fi
         if ! mv "$tmp_out" "$file"; then
-            rm -f "$tmp_out"
+            rm -f "$tmp_out" "$file"
             rc=1
         fi
     done <"$list"
