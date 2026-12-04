@@ -13,6 +13,6 @@ entries:
     name: stable
     package: sandboxed-containers-operator
     schema: olm.channel
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:29b2933f15578dc6d9fb1b8806f8dbab236860d1a66c565b148706a2aeb12f09
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:b0a62bf87c73b20c278f9f814f49b61362ccc359795a4435fadda4c09b55b73c
     schema: olm.bundle
 schema: olm.template.basic
