@@ -23,6 +23,53 @@
             "matchManagers": ["dockerfile"],
             "matchPackageNames": ["/go-toolset/"],
             "allowedVersions": "/^1\\./"
+        },
+        {
+            "description": "Console plugins: group linter and formatter updates",
+            "groupName": "linters and formatters",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": ["/eslint/", "/stylelint/", "/prettier/", "globals"]
+        },
+        {
+            "description": "Console plugins: group PatternFly updates (they release together)",
+            "groupName": "PatternFly",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": ["@patternfly/{/,}**"]
+        },
+        {
+            "description": "Console plugins: group build tooling updates",
+            "groupName": "build tooling",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": [
+                "webpack",
+                "webpack-cli",
+                "webpack-dev-server",
+                "css-loader",
+                "style-loader",
+                "@swc/core",
+                "@swc/jest",
+                "swc-loader",
+                "copy-webpack-plugin",
+                "fork-ts-checker-webpack-plugin"
+            ]
+        },
+        {
+            "description": "Console plugins: group i18n runtime dependencies (react-i18next must stay compatible with i18next)",
+            "groupName": "i18n",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": ["i18next", "react-i18next"]
+        },
+        {
+            "description": "Console plugins: group type definition updates",
+            "groupName": "type definitions",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": ["@types/{/,}**"]
+        },
+        {
+            "description": "Console plugins: group test tooling updates",
+            "groupName": "testing-library",
+            "matchFileNames": ["console/**"],
+            "matchPackageNames": ["@testing-library/{/,}**"]
         }
     ]
 }

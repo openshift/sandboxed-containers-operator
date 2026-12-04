@@ -15,7 +15,8 @@ metadata:
       files.all.exists(path, !path.matches('config/peerpods/podvm/.*|.tekton/.*podvm-builder.*yaml$')) &&
       files.all.exists(path, !path.matches('scripts/hermeto-image/.*|.tekton/osc-hermeto.*yaml$')) &&
       files.all.exists(path, !path.matches('scripts/kata-install/.*|.tekton/osc-daemonset.*yaml$')) &&
-      files.all.exists(path, !path.matches('.tekton/.*fbc-.*|fbc/.*'))
+      files.all.exists(path, !path.matches('.tekton/.*fbc-.*|fbc/.*')) &&
+      files.all.exists(path, !path.matches('console/.*|.tekton/.*console-plugin.*yaml$'))
   creationTimestamp:
   labels:
     appstudio.openshift.io/application: openshift-sandboxed-containers

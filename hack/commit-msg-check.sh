@@ -79,8 +79,12 @@ check_commit() {
     fi
 }
 
-# Get all commits in range
-commits=$(git rev-list "$BASE_REF..$HEAD_REF")
+# Get all commits in range, following only the first-parent chain.
+# Imported histories (e.g. the console plugins, brought in with git
+# subtree merges) contribute commits that follow their original repo's
+# message conventions and are not ours to rewrite; the first-parent chain
+# is exactly the set of commits a branch adds itself.
+commits=$(git rev-list --first-parent "$BASE_REF..$HEAD_REF")
 
 if [ -z "$commits" ]; then
     echo "No commits to check"
