@@ -67,10 +67,10 @@ is_mintmaker_pr() {
     [[ "$title" == "chore(deps): update ubi base images"* ]] && return 0
     [[ "$title" == "Update ubi base images"* ]] && return 0
     # Grouped Dockerfile base image updates (renovate.json groupName:
-    # "dockerfile base images"), used by the console plugin repositories
+    # "container base images"), used by the console plugin repositories
     # (ubi9 nodejs builder image + ubi9 nginx base image)
-    [[ "$title" == "chore(deps): update dockerfile base images"* ]] && return 0
-    [[ "$title" == "Update dockerfile base images"* ]] && return 0
+    [[ "$title" == "chore(deps): update container base images"* ]] && return 0
+    [[ "$title" == "Update container base images"* ]] && return 0
     # RPM lockfiles and git submodules
     [[ "$title" == "chore(deps): refresh rpm lockfiles"* ]] && return 0
     [[ "$title" == "Update podvm-payload/kata-containers digest"* ]] && return 0
