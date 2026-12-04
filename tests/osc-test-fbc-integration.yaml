@@ -136,6 +136,71 @@ spec:
                 echo "run_ocp${version}: $$(cat /tekton/results/run_ocp${version})"
               done
               echo "run_olmv1: $$(cat $(results.run_olmv1.path))"
+    - name: resolve-olmv1-prowjob
+      description: >-
+        Resolve the OLMv1 prowjob name matching the PR target branch. The
+        provide-prowjob task fetches the ci-operator config of the target
+        branch (from the PAC branch annotation) and keeps only the test whose
+        name follows the "-ci-<org>-<repo>-<branch>-" prefix of the prowjob
+        name. If the job name does not match the branch (e.g. the devel job
+        triggered for a PR targeting osc-release-v1.14), that filtering is
+        silently skipped and the ENVS injection adds the env to every test in
+        the config, which breaks plain container tests like "verify" that
+        cannot declare the variable: the config then fails to resolve and the
+        prowjob errors with "parameter ... is overridden in [test/verify] but
+        not declared in any step".
+      taskSpec:
+        results:
+          - name: PROWJOB_NAME
+            description: "The OLMv1 prowjob to trigger"
+        steps:
+          - name: resolve
+            image: registry.redhat.io/ubi9/ubi:latest
+            securityContext:
+              runAsUser: 65534
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              limits:
+                cpu: 500m
+                memory: 512Mi
+              requests:
+                cpu: 100m
+                memory: 128Mi
+            env:
+              - name: TARGET_BRANCH
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.annotations['pac.test.appstudio.openshift.io/branch']
+            script: |
+              #!/bin/bash
+              set -e
+
+              ORG="openshift"
+              REPO="sandboxed-containers-operator"
+              TEST="azure-ipi-peerpod-olmv1"
+              JOB="periodic-ci-${ORG}-${REPO}-devel-${TEST}"
+
+              # Fall back to the devel job unless the PR target branch has its
+              # own ci-operator config defining the test.
+              if [[ -n "${TARGET_BRANCH}" && "${TARGET_BRANCH}" != "devel" ]]; then
+                CONFIG_URL="https://raw.githubusercontent.com/${ORG}/release/master/ci-operator/config/${ORG}/${REPO}/${ORG}-${REPO}-${TARGET_BRANCH}.yaml"
+                if CONFIG=$(curl -fsSL "${CONFIG_URL}"); then
+                  if printf '%s' "${CONFIG}" | grep -q -- "- as: ${TEST}\$"; then
+                    JOB="periodic-ci-${ORG}-${REPO}-${TARGET_BRANCH}-${TEST}"
+                  else
+                    echo "Branch ${TARGET_BRANCH} does not define the '${TEST}' test, falling back to the devel job"
+                  fi
+                else
+                  echo "No ci-operator config for branch '${TARGET_BRANCH}', falling back to the devel job"
+                fi
+              fi
+
+              echo "Resolved prowjob: ${JOB}"
+              echo -n "${JOB}" > "$(results.PROWJOB_NAME.path)"
     # Run a sanity check job first.
     # Choose the kata workload test and newest supported OCP version.
     - name: prowjob-sanity
@@ -257,6 +322,7 @@ spec:
           values: ["true"]
       runAfter:
         - prowjob-ocp422
+        - resolve-olmv1-prowjob
       taskRef:
         resolver: git
         params:
@@ -281,7 +347,7 @@ spec:
         params:
           - name: PROWJOB_NAME
             value:
-              - periodic-ci-openshift-sandboxed-containers-operator-devel-azure-ipi-peerpod-olmv1
+              - $(tasks.resolve-olmv1-prowjob.results.PROWJOB_NAME)
     - name: prowjob-ocp422
       onError: continue
       timeout: "8h"
