@@ -97,10 +97,14 @@ gh_last_push_conclusion() {
 }
 
 blocking='[]'
+pipeline_err=$(mktemp)
+trap 'rm -f "$pipeline_err"' EXIT
 
 for component in "${COMPONENTS[@]}"; do
-    if ! result=$("$SCRIPT_DIR/check-pipeline-status.sh" --component "$component" $NAMESPACE_ARG 2>&1); then
-        echo "Warning: failed to check pipeline status for $component: $result" >&2
+    # Capture stderr separately: tkn may print warnings there, and they must
+    # not get mixed into the JSON output.
+    if ! result=$("$SCRIPT_DIR/check-pipeline-status.sh" --component "$component" $NAMESPACE_ARG 2>"$pipeline_err"); then
+        echo "Warning: failed to check pipeline status for $component: $(cat "$pipeline_err")" >&2
         entry=$(jq -n --arg component "$component" \
             '{component: $component, pipeline: "unknown", reason: "status check failed"}')
         blocking=$(echo "$blocking" | jq --argjson e "$entry" '. + [$e]')
