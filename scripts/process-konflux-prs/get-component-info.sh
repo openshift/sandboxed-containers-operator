@@ -49,18 +49,6 @@ components_json='[
     "nudges": ["osc-operator-bundle", "osc-dm-verity-image", "osc-initrds"]
   },
   {
-    "name": "osc-pccs",
-    "repository": "compute-artifacts",
-    "build_time_minutes": 8,
-    "nudges": ["osc-operator-bundle"]
-  },
-  {
-    "name": "osc-tdx-qgs",
-    "repository": "compute-artifacts",
-    "build_time_minutes": 8,
-    "nudges": ["osc-operator-bundle"]
-  },
-  {
     "name": "osc-storage-helper",
     "repository": "compute-artifacts",
     "build_time_minutes": 8,
