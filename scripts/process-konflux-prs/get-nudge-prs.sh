@@ -2,9 +2,17 @@
 # Find nudge PRs for a given component
 # Usage: ./get-nudge-prs.sh --component COMPONENT_NAME
 #
-# Outputs JSON array of nudge PRs that update the given component
+# Outputs JSON array of open nudge PRs that will rebuild the given component
+# (the TARGET component). The target components of each PR are read from its
+# Konflux status checks, so no static component registry is needed.
+# The source component (what was rebuilt upstream) is extracted from the PR
+# title and included in the output as "source_component".
 # Note: Nudge PR titles mention the SOURCE component (what was rebuilt),
 #       not the TARGET component (what is being updated)
+#
+# Limitation: PRs that have not run their build pipeline yet (no ok-to-test
+# label, hence no status checks) have no known target components, so they
+# cannot be matched and will not appear in the results.
 
 set -euo pipefail
 
@@ -33,56 +41,27 @@ if [[ -z "$COMPONENT" ]]; then
     exit 1
 fi
 
-# Get all components and find which ones nudge the target component
-components_info=$("$SCRIPT_DIR/get-component-info.sh")
+# Snapshot all open nudge PRs with their status (including target components)
+nudge_snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --nudge)
 
-# Find source components that nudge our target component
-source_components=$(echo "$components_info" | jq -r --arg target "$COMPONENT" '
-    [.[] | select(.nudges[] == $target) | .name] | .[]
-')
+# Build a repo short-name -> URL map for jq
+repos_json=$(
+    for key in "${!REPOS[@]}"; do
+        jq -n --arg k "$key" --arg v "${REPOS[$key]}" '{($k): $v}'
+    done | jq -s 'add'
+)
 
-# If no components nudge this one, return empty
-if [[ -z "$source_components" ]]; then
-    echo "[]" | jq '.'
-    exit 0
-fi
-
-# Find which repository should have the nudge PR
-# (The repository of the target component)
-target_repo=$(echo "$components_info" | jq -r --arg target "$COMPONENT" '
-    .[] | select(.name == $target) | .repository
-')
-
-if [[ -z "$target_repo" || "$target_repo" == "null" ]]; then
-    echo "[]" | jq '.'
-    exit 0
-fi
-
-# Map repo name to URL
-repo_url="${REPOS[$target_repo]}"
-
-# Get all nudge PRs from the target repository
-prs=$(gh pr list \
-    --repo "$repo_url" \
-    --state open \
-    --author "app/red-hat-konflux" \
-    --label "konflux-nudge" \
-    --json number,title,url,updatedAt \
-    --limit 50)
-
-# Filter for PRs that mention any of the source components
-# Nudge PR titles are like "chore(deps): update {source-component}"
-all_matching_prs='[]'
-
-while IFS= read -r source_component; do
-    [[ -z "$source_component" ]] && continue
-
-    matching=$(echo "$prs" | jq --arg component "$source_component" '
-        [.[] |
-         select(.title | contains($component))]
-    ')
-
-    all_matching_prs=$(echo "$all_matching_prs" "$matching" | jq -s 'add | unique_by(.number) | sort_by(.updatedAt) | reverse')
-done <<< "$source_components"
-
-echo "$all_matching_prs" | jq '.'
+# Keep the PRs whose target components include the requested component.
+# The source component is parsed from the PR title:
+#   "chore(deps): update {source-component} to {digest}"
+echo "$nudge_snapshot" | jq --arg target "$COMPONENT" --argjson repos "$repos_json" '
+    [ .[] | select(((.components // []) | index($target)) != null) |
+      . + {
+        url: ($repos[.repo] + "/pull/" + (.pr | tostring)),
+        source_component: (
+            try (.title | capture("^chore\\(deps\\): update (?<src>.+) to ").src)
+            // null
+        )
+      }
+    ]
+'
