@@ -324,13 +324,15 @@ func GetImageForComponentFromRelease(componentName string, releaseImage string) 
 // The ClusterVersion is read once: taking version and release image from
 // separate reads can straddle a 4.x-to-5.x upgrade.
 func getExtensionImages(client client.Client) (string, string, error) {
-	// Explicit per-slot overrides, following the RELATED_IMAGE_<COMPONENT>
-	// convention used for the operator-deployed images: the EL9 slot is
-	// RELATED_IMAGE_RHEL_COREOS_EXTENSIONS and the EL10 slot is
-	// RELATED_IMAGE_RHEL_COREOS_10_EXTENSIONS. Unset slots are resolved
-	// from the cluster's release payload below.
-	generic := os.Getenv("RELATED_IMAGE_RHEL_COREOS_EXTENSIONS")
-	el10 := os.Getenv("RELATED_IMAGE_RHEL_COREOS_10_EXTENSIONS")
+	// Explicit per-slot overrides: the EL9 slot is
+	// EXTENSION_IMAGE_OVERRIDE and the EL10 slot is
+	// EXTENSION_IMAGE_EL10_OVERRIDE. These are deliberately NOT named
+	// following the RELATED_IMAGE_<COMPONENT> convention: that convention
+	// targets images belonging to the operator deployment, while the
+	// extension images come from the release payload. Unset slots are
+	// resolved from the cluster's release payload below.
+	generic := os.Getenv("EXTENSION_IMAGE_OVERRIDE")
+	el10 := os.Getenv("EXTENSION_IMAGE_EL10_OVERRIDE")
 	if generic != "" && el10 != "" {
 		return generic, el10, nil
 	}
