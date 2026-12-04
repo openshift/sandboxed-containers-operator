@@ -41,11 +41,15 @@ fi
 prs=$("$SCRIPT_DIR/list-prs.sh" "$PR_TYPE" $REPO_FILTER)
 
 snapshot='[]'
+status_err=$(mktemp)
+trap 'rm -f "$status_err"' EXIT
 while IFS= read -r pr; do
     repo=$(echo "$pr" | jq -r '.repo')
     number=$(echo "$pr" | jq -r '.number')
-    if ! status=$("$SCRIPT_DIR/get-pr-status.sh" --repo "$repo" --pr "$number" 2>&1); then
-        echo "Warning: failed to get status for $repo #$number: $status" >&2
+    # Capture stderr separately: gh (or the tools it wraps) may print hints
+    # and warnings there, and they must not get mixed into the JSON output.
+    if ! status=$("$SCRIPT_DIR/get-pr-status.sh" --repo "$repo" --pr "$number" 2>"$status_err"); then
+        echo "Warning: failed to get status for $repo #$number: $(cat "$status_err")" >&2
         continue
     fi
     entry=$(echo "$status" | jq --arg repo "$repo" \
