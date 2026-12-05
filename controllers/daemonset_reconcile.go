@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"os"
 	"sort"
@@ -31,8 +32,9 @@ const (
 )
 
 const (
-	rhelCoreOsExtensionsImageName = "rhel-coreos-extensions"
-	cliImageName                  = "cli"
+	rhelCoreOsExtensionsImageName   = "rhel-coreos-extensions"
+	rhelCoreOs10ExtensionsImageName = "rhel-coreos-10-extensions"
+	cliImageName                    = "cli"
 
 	relatedImageKataDaemonSetName = "RELATED_IMAGE_KATA_DAEMONSET"
 )
@@ -415,12 +417,48 @@ func (r *KataConfigOpenShiftReconciler) processKataConfigInstallRequestDaemonSet
 // It uses two container images: one for the Kata binaries (extensionImageString) and another for kubectl/cli tools (cliImageString).
 // The DaemonSet's Pod contains three containers: one installs the binaries, one modifies the node labels, and one sets the runtime log level.
 func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemonSetAction) (*appsv1.DaemonSet, error) {
-	// This image contains the binaries for kata-containers
-	extensionImageString, err := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
-	if err != nil {
-		r.Log.Error(err, "couldn't get extension image")
-		return nil, err
+	// Extension images follow a three-tier resolution in the install
+	// script:
+	//   1. EXTENSION_IMAGE_OVERRIDE / EXTENSION_IMAGE_EL10_OVERRIDE —
+	//      explicit override set on the controller-manager (debug/fix)
+	//   2. Worker-side resolution from the node's own release payload
+	//      (handles version skew, e.g. ROKS)
+	//   3. EXTENSION_IMAGE / EXTENSION_IMAGE_EL10 — resolved here from
+	//      the control plane's payload (the fallback for clusters whose
+	//      nodes do not carry version labels, e.g. ROSA HCP)
+	// A missing tag in the payload is not fatal: the script handles it
+	// by trying the next tier.
+	extensionImageString, extErr := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
+	switch {
+	case extErr == nil:
+	case stderrors.Is(extErr, ErrImageTagNotFound):
+		// A missing tag is not fatal: the installer falls through to
+		// worker-side resolution or an explicit override.
+		r.Log.Info("EL9 extension image not in payload; workers will resolve or use override")
+		extensionImageString = ""
+	default:
+		// Transient lookup failure (ClusterVersion read, payload load):
+		// fail the reconcile so it is retried instead of shipping an
+		// empty fallback to the DaemonSet.
+		return nil, fmt.Errorf("resolving EL9 extension image: %w", extErr)
 	}
+	extensionImageEl10String, el10Err := GetImageForComponent(rhelCoreOs10ExtensionsImageName, r.Client)
+	switch {
+	case el10Err == nil:
+	case stderrors.Is(el10Err, ErrImageTagNotFound):
+		// A missing tag is not fatal: the installer falls through to
+		// worker-side resolution or an explicit override.
+		r.Log.Info("EL10 extension image not in payload; workers will resolve or use override")
+		extensionImageEl10String = ""
+	default:
+		// Transient lookup failure (ClusterVersion read, payload load):
+		// fail the reconcile so it is retried instead of shipping an
+		// empty fallback to the DaemonSet.
+		return nil, fmt.Errorf("resolving EL10 extension image: %w", el10Err)
+	}
+	// Explicit overrides are passed through to the DaemonSet under their
+	// own names so the installer's tier-1 check sees them separately
+	// from the operator-provided fallback (tier 3)
 
 	// This image contains kubectl and makes changing the node labels easier
 	cliImageString, err := GetImageForComponent(cliImageName, r.Client)
@@ -471,6 +509,18 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 		{
 			Name:  "EXTENSION_IMAGE",
 			Value: extensionImageString,
+		},
+		{
+			Name:  "EXTENSION_IMAGE_EL10",
+			Value: extensionImageEl10String,
+		},
+		{
+			Name:  "EXTENSION_IMAGE_OVERRIDE",
+			Value: os.Getenv("EXTENSION_IMAGE_OVERRIDE"),
+		},
+		{
+			Name:  "EXTENSION_IMAGE_EL10_OVERRIDE",
+			Value: os.Getenv("EXTENSION_IMAGE_EL10_OVERRIDE"),
 		},
 		{
 			Name:  "CLI_IMAGE",

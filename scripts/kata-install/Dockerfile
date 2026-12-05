@@ -18,8 +18,9 @@ RUN mkdir -p /scripts
 
 ADD osc-kata-install.sh osc-log-level.sh lib.sh osc-kata-addons-install.sh /scripts/
 
-# Install golang for building umoci
-RUN dnf install -y golang && dnf clean all
+# Install golang for building umoci, and python3 for release payload
+# image-references parsing at runtime
+RUN dnf install -y golang python3 && dnf clean all
 
 # Copy go.mod and go.sum to use our dependency versions
 COPY go.mod go.sum /tmp/tools/
@@ -29,6 +30,7 @@ WORKDIR /tmp/tools
 RUN GOSUMDB=off GOBIN=/usr/local/bin go install github.com/opencontainers/umoci/cmd/umoci
 
 # Clean up the tools directory and remove golang to reduce image size
+# (python3 is retained for runtime image-references parsing)
 RUN cd / && rm -rf /tmp/tools && dnf remove -y golang && dnf clean all
 
 # Red Hat labels
