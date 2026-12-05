@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"os"
 	"sort"
@@ -428,14 +429,32 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 	// A missing tag in the payload is not fatal: the script handles it
 	// by trying the next tier.
 	extensionImageString, extErr := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
-	if extErr != nil {
-		r.Log.Info("EL9 extension image not in payload; workers will resolve or use override", "err", extErr)
+	switch {
+	case extErr == nil:
+	case stderrors.Is(extErr, ErrImageTagNotFound):
+		// A missing tag is not fatal: the installer falls through to
+		// worker-side resolution or an explicit override.
+		r.Log.Info("EL9 extension image not in payload; workers will resolve or use override")
 		extensionImageString = ""
+	default:
+		// Transient lookup failure (ClusterVersion read, payload load):
+		// fail the reconcile so it is retried instead of shipping an
+		// empty fallback to the DaemonSet.
+		return nil, fmt.Errorf("resolving EL9 extension image: %w", extErr)
 	}
 	extensionImageEl10String, el10Err := GetImageForComponent(rhelCoreOs10ExtensionsImageName, r.Client)
-	if el10Err != nil {
-		r.Log.Info("EL10 extension image not in payload; workers will resolve or use override", "err", el10Err)
+	switch {
+	case el10Err == nil:
+	case stderrors.Is(el10Err, ErrImageTagNotFound):
+		// A missing tag is not fatal: the installer falls through to
+		// worker-side resolution or an explicit override.
+		r.Log.Info("EL10 extension image not in payload; workers will resolve or use override")
 		extensionImageEl10String = ""
+	default:
+		// Transient lookup failure (ClusterVersion read, payload load):
+		// fail the reconcile so it is retried instead of shipping an
+		// empty fallback to the DaemonSet.
+		return nil, fmt.Errorf("resolving EL10 extension image: %w", el10Err)
 	}
 	// Explicit overrides are passed through to the DaemonSet under their
 	// own names so the installer's tier-1 check sees them separately
