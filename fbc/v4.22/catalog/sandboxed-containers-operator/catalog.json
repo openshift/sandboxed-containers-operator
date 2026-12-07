@@ -1976,7 +1976,7 @@
     "schema": "olm.bundle",
     "name": "sandboxed-containers-operator.v1.14.0",
     "package": "sandboxed-containers-operator",
-    "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:d8a8591a325b44f6814bcc28a26bf1ffa50c3041dfe014694d49561ff25b0080",
+    "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474",
     "properties": [
         {
             "type": "olm.gvk",
@@ -2095,59 +2095,59 @@
     "relatedImages": [
         {
             "name": "",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:d8a8591a325b44f6814bcc28a26bf1ffa50c3041dfe014694d49561ff25b0080"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474"
         },
         {
             "name": "coco-console-plugin",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:b9836b271d1fcec62b95d0deb9fbc0d52fd2c9d18ee21cb571e967adb64d0421"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:cce3269c7a9ee5d11216fe15b7cac1e84470f9e7faab75e57da19e7828a02c23"
         },
         {
             "name": "caa",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:1e8530b5b87d1c9d444eeb8ae5e06b838891f121108d94431d27190f963047da"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:3c4e65ba5ae75ece53bc04ada0331f1c3f94c9e0895fb3919e00a0c6b990516b"
         },
         {
             "name": "peerpods-webhook",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-webhook-rhel9@sha256:c828f3a116ba8a3627a7d367c4fb7ad79f57bb18899fad3378f34dc6389d5fa2"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-webhook-rhel9@sha256:092b555081f7071bdc756a0d63b0dd0ebac07fd9968db8df289cb42cb0a46110"
         },
         {
             "name": "osc-console-plugin",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:f2fe7f09d80f27793d63adaef1983d09e73d2690483847ef0b3408ea58a4fe50"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:d7f610a2b7469a039d37f3d115709e3405aa3da05ab033e67239a5157556bc42"
         },
         {
             "name": "kata-daemonset",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:ae8ab2b2a115a35de6f7e0ff11aa9ddbca693f862ea92f8412e3ce0bbd3fa2b4"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:c0dbefbd0271b2343664506ffd34358eef3f302204a9ed9df676602a21add44e"
         },
         {
             "name": "podvm-oci-s390x",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:19459e0f6d4261f45c3bce3be9975728e1ebbcef74fc69f88732b78e9ce4ba86"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:4a15f69c36032b3f6d34253532da3bff4bcbc3d24e1b5652ca259b6a7e1a6476"
         },
         {
             "name": "podvm-oci",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image@sha256:e9432e707dd509f24b54f230cb83f32deafe2ac0d9e5e2bd308159066a6cfd53"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image@sha256:6a52d87208cf787488a2d80906b11dbaa4e5e99e01769def15c9f74b7d265697"
         },
         {
             "name": "kata-monitor",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:eabfeebe6a00302b792b2fdc272ef6fabcee99462606a7b567561db00ba7fbe8"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:9d6d05d2bf4b4d10d07e7cc0ed92030c3adaad4d6324da3e19e62b8a0380c10a"
         },
         {
             "name": "must-gather",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:e0591b0b2f173ab1aac85a463f952e0126378fd2f4c8ea09bb66d1a28a25656c"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:46f0406f6a99fe9ff6afc1f6cb3f58015e93f315ac1a57c666078ef71131a6d4"
         },
         {
             "name": "podvm-builder",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:9cc77449a9862d5da4924920e3d50e414b78c48627e81d57fa8eee66ddd245cc"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:2e321889a90d0beddabed1727e391ba8bec55b91600d8245de347468eb673723"
         },
         {
             "name": "podvm-payload",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-payload-rhel9@sha256:35d98c70671edbfc21c3a21451dbcfc0f16d0a4340114b4e9d8b2c5f00297d3c"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-payload-rhel9@sha256:98ba6c71e2fa2c66444a329eb997b8d8080685e6027a463246ac35e00fa76e8d"
         },
         {
             "name": "",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:454c571bd4aa8d38602d9d5cd443d6e9bdac339c286d2ae64e55bcd637ace515"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:a184e79e6ce053de0393d95b2699aa13df61c6495e5fb3d7f9a5863a2bd67fa3"
         },
         {
             "name": "storage-helper",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:df7c5e0412be30c280310177924349d3107712cbf9330fef9a51b5de2e5274a9"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:cc409895e705ecb76aabb86ffdf4252d909c6dc7c4fea33286ee3f280aaf8493"
         }
     ]
 }
