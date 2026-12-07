@@ -498,7 +498,7 @@ spec:
                 - name: RELATED_IMAGE_PODVM_OCI_S390X
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:96bcc10ff374fbf6074388d251e14bcd3e20abdaf8f61e97d464de17faf4f85f
                 - name: RELATED_IMAGE_MUST_GATHER
-                  value: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:a94d5932924dc379f98c6dca7fc2536dd38251d74977ac62778eea3fbcd13833
+                  value: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:e5efbe2fc3be2357049b834c87d8e3041f507e7a90920357cef45f75fb547e60
                 - name: RELATED_IMAGE_STORAGE_HELPER
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:6dcb906dd1c0665b8db9379eebabbb43cfe130e70816079dbfe93eca0fa2bd57
                 - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
@@ -654,7 +654,7 @@ spec:
     name: podvm-oci
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:96bcc10ff374fbf6074388d251e14bcd3e20abdaf8f61e97d464de17faf4f85f
     name: podvm-oci-s390x
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:a94d5932924dc379f98c6dca7fc2536dd38251d74977ac62778eea3fbcd13833
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:e5efbe2fc3be2357049b834c87d8e3041f507e7a90920357cef45f75fb547e60
     name: must-gather
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:6dcb906dd1c0665b8db9379eebabbb43cfe130e70816079dbfe93eca0fa2bd57
     name: storage-helper
