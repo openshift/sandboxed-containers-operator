@@ -68,7 +68,10 @@ install_addons() {
 	echo "Extracting kernel from: $kernel_src"
 	
 	# Reuse extract_container_image from lib.sh
-	if extract_container_image "$addon_image" "$kernel_src" "$temp_dir" "$auth_file"; then
+	# The subshell keeps error_exit (lib.sh) from ending this script: a
+	# bad addon image or a missing kernel_src skips the kernel install,
+	# it does not crash-loop the whole install pod
+	if ( extract_container_image "$addon_image" "$kernel_src" "$temp_dir" "$auth_file" ); then
 		local kernel_file=$(basename "$kernel_src")
 		if [ -f "$temp_dir/$kernel_file" ]; then
 			kernel_installed="$install_dir/$kernel_file"

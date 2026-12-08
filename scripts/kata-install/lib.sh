@@ -1,6 +1,15 @@
 #!/bin/bash
 # Contains common functions used by the scripts
 
+# error_exit MESSAGE
+# Print an error and exit 1. Called from the || chains in the functions
+# below: failures must terminate the (sub)shell so callers can detect
+# them - a hang or a silent continue would defeat any retry logic.
+error_exit() {
+	printf 'ERROR: %s\n' "$*" >&2
+	exit 1
+}
+
 function extract_container_image() {
 	# Set the values required for the container image extraction.
 	local image="${1}"
@@ -31,6 +40,7 @@ function extract_container_image() {
 		error_exit "Failed to download the container image"
 
 	# Extract the container image using umoci into provided directory
+	rm -rf "${destination_path}"
 	umoci unpack --rootless --image "${dest_image}:${tag}" "${destination_path}" ||
 		error_exit "Failed to extract the container image"
 
@@ -40,13 +50,13 @@ function extract_container_image() {
 		if [[ -e "$full_src" ]]; then
 			cp -r "$full_src" "$copy_des/"
 		else
-			echo "Warning: Not found in image: $src"
-			sleep infinity
+			error_exit "Not found in image: $src (image: ${image})"
 		fi
 	done
 
-	# Clean up
-	rm -rf "${image}" "${destination_path}"
+	# Clean up the extraction working dirs (dest_image is the local OCI
+	# copy; "image" is just the remote reference string)
+	rm -rf "${dest_image}" "${destination_path}"
 }
 
 client_tools() {
