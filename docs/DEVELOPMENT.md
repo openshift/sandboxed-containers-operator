@@ -148,24 +148,49 @@ oc create -f my_catalog.yaml
 The new operator should be now available for installation from the OpenShift web console
 
 
-## Installing the Operator using CLI
+## Deploying from source without OLM
 
-When deploying the Operator using CLI, cert-manager needs to be installed otherwise
-webhook will not start. `cert-manager` is not required when deploying via the web console as OLM
-takes care of webhook certificate management. You can read more on this [here]( https://olm.operatorframework.io/docs/advanced-tasks/adding-admission-and-conversion-webhooks/#deploying-an-operator-with-webhooks-using-olm)
+For day-to-day code changes, deploy the operator directly from this repository.
+This skips OLM and the Helm charts. Use the
+[Helm chart](https://github.com/confidential-devhub/charts/tree/main/charts/osc-operator)
+when you need to test the OLM or FBC install path.
 
-### Install cert-manager
+The webhook requires cert-manager, so install it once per cluster:
+
 ```
- oc apply -f https://github.com/jetstack/cert-manager/releases/download/v1.5.3/cert-manager.yaml
+make deploy-cert-manager
 ```
 
-### Modify YAMLs
-Uncomment all entries marked with `[CERTMANAGER]` in manifest files under `config/*`
+Then build, push, and deploy:
 
-### Deploy Operator
 ```
-make install && make deploy
+export IMG=quay.io/${QUAY_USERID}/openshift-sandboxed-containers-operator:dev
+make docker-build docker-push IMG=${IMG}
+make install
+make deploy IMG=${IMG}
 ```
+
+`make deploy` applies `config/dev`, which adds the webhook certificate and CA
+injection, sets `POD_NAMESPACE`, points the controller at `IMG`, and waits for
+the rollout. It does not modify files in the working tree.
+
+To test a locally built kata payload (the `osc-daemonset` component), override
+the related image:
+
+```
+make deploy IMG=${IMG} RELATED_IMAGE_KATA_DAEMONSET=quay.io/<user>/osc-daemonset:dev
+```
+
+Remove the operator (this also removes the CRDs):
+
+```
+make undeploy
+```
+
+Do not run `make deploy` on a cluster that already has the operator installed
+from the Helm chart. The two paths share cluster-scoped resources
+(`ClusterRole`, webhook configuration, ConsolePlugin CRs) and the
+cluster-scoped KataConfig.
 
 ### Adding new containers to OSC
 

@@ -1,0 +1,24 @@
+# cert-manager Issuer and Certificate for the webhook, for direct deployments.
+#
+# This mirrors config/certmanager/certificate.yaml but hardcodes the service
+# name and namespace, so the overlay does not need kustomize vars. Keep the
+# secret name in sync with manager_webhook_patch.yaml.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: selfsigned-issuer
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: serving-cert
+spec:
+  dnsNames:
+  - webhook-service.openshift-sandboxed-containers-operator.svc
+  - webhook-service.openshift-sandboxed-containers-operator.svc.cluster.local
+  issuerRef:
+    kind: Issuer
+    name: selfsigned-issuer
+  secretName: webhook-server-cert

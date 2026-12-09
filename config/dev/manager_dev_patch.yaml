@@ -1,0 +1,18 @@
+# OLM injects POD_NAMESPACE into the operator deployment. Set it explicitly
+# when deploying directly, so the console plugin controller uses the right
+# namespace instead of its fallback default.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller-manager
+  namespace: system
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
