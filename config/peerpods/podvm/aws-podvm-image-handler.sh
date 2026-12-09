@@ -351,7 +351,7 @@ function create_ami_from_prebuilt_artifact() {
 function cleanup_prebuilt_intermediate_resources() {
     # Cleanup: delete bucket and credentials based on credential source
     if [[ -n "${AWS_ROLE_ARN}" ]]; then
-        echo "IRSA flow: deleting bucket only (no credential cleanup needed)"
+        echo "IRSA flow: deleting bucket and this build's vmimport inline policy (shared vmimport role is kept; no credential cleanup needed)"
         /scripts/ami-helper.sh -s -d -b ${BUCKET_NAME} || echo "Warning: Failed to delete bucket"
     elif is_cco_flow_secret; then
         echo "CCO flow: deleting bucket and cleaning extended credentials"
@@ -359,7 +359,7 @@ function cleanup_prebuilt_intermediate_resources() {
     elif is_user_provided_bucket; then
         echo "Manual credentials with user-provided bucket: skipping cleanup (bucket and vmimport role are user-managed)"
     else
-        echo "Manual credentials: deleting bucket and vmimport role"
+        echo "Manual credentials: deleting bucket and this build's vmimport inline policy (shared vmimport role is kept)"
         /scripts/ami-helper.sh -s -d -b ${BUCKET_NAME} || echo "Warning: Failed to delete the bucket. Make sure to re-enable any permissions that were previously reduced"
     fi
 }

@@ -11,7 +11,7 @@ Usage: $(basename $0) [options]
   options:
    -b <bucket name> Set the bucket name (otherwise it will be randomly generated)
    -c               Clean credentials and exit
-   -d               Delete the bucket and exit
+   -d               Delete the bucket and this build's vmimport inline policy (the shared vmimport role is kept)
    -h               Print this help message
    -i               Request and use extended credentials in-place for this execution
    -r <region>      Set the region (otherwise it will be fetched from the cluster)
@@ -172,40 +172,23 @@ delete_bucket() {
 	aws s3api delete-bucket --bucket ${BUCKET_NAME} --region ${REGION}
 }
 
-delete_vmimport_role() {
-	echo "Delete vmimport role"
+delete_vmimport_bucket_policy() {
+	# Delete only this build's per-bucket inline policy, never the shared vmimport
+	# role: concurrent builds rely on the role (and their own policies) staying put.
+	local policy_name="vmimport-${BUCKET_NAME}"
+	echo "Delete vmimport inline policy ${policy_name}"
+
 	if ! aws iam get-role --role-name vmimport --region ${REGION} &>/dev/null; then
-		echo "vmimport role does not exist, skipping deletion"
+		echo "vmimport role does not exist, nothing to delete"
 		return 0
 	fi
 
-	echo "Detaching managed policies from vmimport role"
-	# List and detach any managed policies
-	managed_policies=$(aws iam list-attached-role-policies --role-name vmimport --region ${REGION} --query 'AttachedPolicies[*].PolicyArn' --output text 2>/dev/null || true)
-	if [[ -n "$managed_policies" ]]; then
-		for policy_arn in $managed_policies; do
-			echo "Detaching managed policy: $policy_arn"
-			aws iam detach-role-policy --role-name vmimport --policy-arn "$policy_arn" --region ${REGION} || true
-		done
+	if aws iam delete-role-policy --role-name vmimport --policy-name "${policy_name}" --region ${REGION} 2>/dev/null; then
+		echo "Deleted inline policy ${policy_name}"
+	else
+		echo "Inline policy ${policy_name} not found, skipping"
 	fi
-
-	echo "Deleting inline policies from vmimport role"
-	# List and delete all inline policies
-	inline_policies=$(aws iam list-role-policies --role-name vmimport --region ${REGION} --query 'PolicyNames[*]' --output text 2>/dev/null || true)
-	if [[ -n "$inline_policies" ]]; then
-		for policy_name in $inline_policies; do
-			echo "Deleting inline policy: $policy_name"
-			aws iam delete-role-policy --role-name vmimport --policy-name "$policy_name" --region ${REGION} || true
-		done
-	fi
-
-	echo "Deleting vmimport role"
-	if ! aws iam delete-role --role-name vmimport --region ${REGION}; then
-		echo "Error: Failed to delete vmimport role"
-		return 1
-	fi
-
-	echo "Successfully deleted vmimport role"
+	echo "Note: the shared vmimport role is left in place and is NOT deleted automatically; remove it manually if you need to fully tear it down."
 }
 
 create_bucket() {
@@ -242,11 +225,24 @@ EOF
 
 	if ! aws iam get-role --role-name vmimport --region ${REGION} &>/dev/null; then
 		aws iam create-role --role-name vmimport --assume-role-policy-document "file://${TRUST_POLICY_JSON_FILE}" --region ${REGION}
+		echo "vmimport role has been created, it is shared across image builds and is NOT deleted automatically, only per-build inline policies are managed. Remove it manually if you need to fully tear it down."
 	else
 		echo "Role vmimport already exists, continue with policy attachment"
 	fi
 
-	echo "Attach policy"
+	# Per-bucket inline policy scoped to this build's exact bucket, so concurrent
+	# builds don't clobber each other's scope and cleanup can drop just this policy
+	# without touching the shared role.
+	#
+	# TODO: per-bucket policy NAMES can accumulate on the shared account-global
+	# vmimport role. The bucket (hence policy name) is unique per cluster, so a build
+	# that fails/gets torn down before cleanup leaves its policy behind; a build on a
+	# different cluster doesn't overwrite it. IAM caps a role's aggregate inline
+	# policies at 10,240 chars (~31 of these), after which put-role-policy fails for
+	# ALL builds on that account until the stale policies are pruned. Consider a
+	# single stable policy scoped to the bucket family (e.g. podvm-*, matching
+	# credentials_request_aws.yaml) or bounded reconciliation of stale policies.
+	local policy_name="vmimport-${BUCKET_NAME}"
 	cat <<EOF > "${ROLE_POLICY_JSON_FILE}"
 {
 	"Version":"2012-10-17",
@@ -265,7 +261,8 @@ EOF
 }
 EOF
 
-	aws iam put-role-policy --role-name vmimport --policy-name vmimport --policy-document "file://${ROLE_POLICY_JSON_FILE}" --region ${REGION}
+	echo "Creating inline policy ${policy_name}"
+	aws iam put-role-policy --role-name vmimport --policy-name "${policy_name}" --policy-document "file://${ROLE_POLICY_JSON_FILE}" --region ${REGION}
 }
 
 clean_credentials() {
@@ -355,7 +352,7 @@ prepare
 
 [[ $in_place ]] && extended_credentials
 
-[[ $delete_bucket ]] && delete_bucket && delete_vmimport_role; [[ $clean_credentials ]] && clean_credentials; [[ $clean_credentials || $delete_bucket ]] && exit 0
+[[ $delete_bucket ]] && delete_bucket && delete_vmimport_bucket_policy; [[ $clean_credentials ]] && clean_credentials; [[ $clean_credentials || $delete_bucket ]] && exit 0
 
 create_bucket
 
