@@ -287,7 +287,7 @@ data:
 
 **AWS-specific requirements (S3 bucket and vmimport role)**: podvm image creation needs an S3 bucket and the `vmimport` IAM service role. How they are provisioned depends on whether you set a custom `BUCKET_NAME` in the `peer-pods-cm` ConfigMap:
 
-- **Operator-created (default, no custom `BUCKET_NAME`)**: the image-creation job creates the bucket and `vmimport` role automatically, and deletes them once image creation completes. This requires the credentials in `peer-pods-secret` to carry the extended image-creation permissions — S3 bucket/object management on `podvm-*` and `iam:CreateRole`/`PutRolePolicy`/`GetRole`/`ListRolePolicies`/`DeleteRole`/`DeleteRolePolicy`/`PassRole` on `role/vmimport` (see `config/peerpods/credentials-requests/credentials_request_aws.yaml` for the exact set). It is recommended to reduce these to the runtime permissions once image creation has completed successfully.
+- **Operator-created (default, no custom `BUCKET_NAME`)**: the image-creation job creates the bucket and `vmimport` role automatically. Once image creation completes it deletes the bucket and this build's per-bucket `vmimport-<bucket>` inline policy, but leaves the shared `vmimport` role in place — it is reused across (and concurrent with) other builds and is not deleted automatically. This requires the credentials in `peer-pods-secret` to carry the extended image-creation permissions — S3 bucket/object management on `podvm-*` and `iam:CreateRole`/`PutRolePolicy`/`GetRole`/`ListRolePolicies`/`DeleteRole`/`DeleteRolePolicy`/`PassRole` on `role/vmimport` (see `config/peerpods/credentials-requests/credentials_request_aws.yaml` for the exact set). It is recommended to reduce these to the runtime permissions once image creation has completed successfully.
 
 - **User-created (custom `BUCKET_NAME`)**: if you set a custom `BUCKET_NAME`, the operator expects the bucket and `vmimport` role to already exist and only validates the bucket — it will not create or delete them. This lets you grant the credentials narrower permissions. Pre-create the resources with `ami-helper.sh`:
 
@@ -312,9 +312,13 @@ The script will:
 Alternatively, you can create these resources manually. The vmimport role trust policy and permissions must allow EC2 VM Import to access your S3 bucket.
 
 #### Credentials Cleanup
-1. If you pre-created a custom bucket and `vmimport` role, delete them once image creation is completed (with the default operator-created bucket this is handled for you):
+1. If you pre-created a custom bucket and `vmimport` role, clean up once image creation is completed (with the default operator-created bucket this is handled for you). The command below deletes the bucket and this build's `vmimport-<bucket>` inline policy; the shared `vmimport` role is left in place — remove it manually only when no other image build still needs it:
 ```bash
 ./config/peerpods/podvm/ami-helper.sh -s -d -b ${BUCKET_NAME} -r ${REGION}
+
+# Remove the shared vmimport role only when no other image build needs it
+# (the role must have no inline policies left, otherwise delete-role will fail):
+# aws iam delete-role --role-name vmimport --region ${REGION}
 ```
 
 2. Delete the secret:
