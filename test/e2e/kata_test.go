@@ -380,6 +380,9 @@ var _ = ginkgo.Describe("[sig-kata] Kata", ginkgo.Serial, func() {
 
 		ginkgo.By("Creating deployment with main container and sidecar")
 		deploy := NewDeploymentDescription(&testrun, "sidecar-test-"+getRandomString(), 1)
+		// The main container runs a log-writer loop instead of the HTTP
+		// workload, so it would never pass the default readiness probe.
+		deploy.readinessProbe = false
 
 		deploy.attributes["volumes"] = []map[string]interface{}{
 			{"name": "shared-logs", "type": "emptyDir"},
