@@ -18,20 +18,20 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.s390x.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.2.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 58072
-    checksum: sha256:305cd80e3eedf381fe64a8866a8927523733c776d92fb6fab4ba4cf3738ce8af
+    size: 57330
+    checksum: sha256:05ea1963ab796f3613b438dff1748d599117023d8d415d7a0e73496dd6c52a54
     name: glibc-devel
-    evr: 2.34-290.el9_9
-    sourcerpm: glibc-2.34-290.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.s390x.rpm
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.2.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 558158
-    checksum: sha256:125b45f99de6bb989719a10883c4682a4d5d14860a8f14e80275f19f2ff1853f
+    size: 557373
+    checksum: sha256:a1227f1908c55c54c0337cae3378b6700ee5da2170419f960b3b076132b4eb02
     name: glibc-headers
-    evr: 2.34-290.el9_9
-    sourcerpm: glibc-2.34-290.el9_9.src.rpm
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/g/golang-1.27.4-1.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
     size: 1522947
@@ -60,13 +60,13 @@ arches:
     name: golang-src
     evr: 1.27.4-1.el9_9
     sourcerpm: golang-1.27.4-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.29.1.el9_9.s390x.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 2802813
-    checksum: sha256:a1e4c0684e770b74cf26fd1762343b8e2edd50cb20ac059771decb626db1b070
+    size: 2819493
+    checksum: sha256:a1c57c110c632093c4bc151db5af33842fc416f6f6e9fafe4344ca9844802993
     name: kernel-headers
-    evr: 5.14.0-741.29.1.el9_9
-    sourcerpm: kernel-5.14.0-741.29.1.el9_9.src.rpm
+    evr: 5.14.0-741.33.1.el9_9
+    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
     size: 413986
@@ -95,13 +95,13 @@ arches:
     name: libxcrypt-devel
     evr: 4.4.18-3.el9
     sourcerpm: libxcrypt-4.4.18-3.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/o/openssl-devel-3.5.9-1.el9_9.s390x.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/o/openssl-devel-3.5.10-1.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 5053719
-    checksum: sha256:3efa4d8760ae6895377f03e7e4add0ca40c89142bc164c1fbebf230862f18fb9
+    size: 5066901
+    checksum: sha256:75105d24a891b1254c4d0781b753b7c225366677351bd38bb3af5c6919d7bbd4
     name: openssl-devel
-    evr: 1:3.5.9-1.el9_9
-    sourcerpm: openssl-3.5.9-1.el9_9.src.rpm
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/b/binutils-2.35.2-72.el9.s390x.rpm
     repoid: ubi-9-for-s390x-baseos-rpms
     size: 4764430
@@ -130,6 +130,34 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-2.34-290.el9_9.2.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 1791336
+    checksum: sha256:52ce3775ca9295d83c887a298444df2d46067f942b2a7a77f8574c279769859f
+    name: glibc
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-common-2.34-290.el9_9.2.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 326106
+    checksum: sha256:b2c216d64ff6c523b344086662b7cee0036b8461d41ae6cc9dd3fe61200c4ec1
+    name: glibc-common
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-langpack-en-2.34-290.el9_9.2.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 634631
+    checksum: sha256:5ff90d1617b9e1da780350d5e3d8f9b3ced654b505c3d8531e8d5a347b0be3e3
+    name: glibc-langpack-en
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-minimal-langpack-2.34-290.el9_9.2.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 30405
+    checksum: sha256:edf53b06a4ce7f4d59a57d3a85618f62ff47a7ddaaa69e6232534122d5f474a5
+    name: glibc-minimal-langpack
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/l/libatomic-11.5.0-17.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-baseos-rpms
     size: 26347
@@ -151,6 +179,20 @@ arches:
     name: make
     evr: 1:4.3-8.el9
     sourcerpm: make-4.3-8.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/o/openssl-3.5.10-1.el9_9.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 1562176
+    checksum: sha256:b049a76bb7125e0e6ad15ee8b7245405a88e8277e53e4cdaa6f94975370dac43
+    name: openssl
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/o/openssl-libs-3.5.10-1.el9_9.s390x.rpm
+    repoid: ubi-9-for-s390x-baseos-rpms
+    size: 2059354
+    checksum: sha256:460afec71ed431abdd6c0d78b47af8baebeff5cd607b63654ccbeaa2b9cd9e71
+    name: openssl-libs
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/p/pkgconf-1.7.3-10.el9.s390x.rpm
     repoid: ubi-9-for-s390x-baseos-rpms
     size: 45258
@@ -209,12 +251,12 @@ arches:
     checksum: sha256:2b68dc5e93cbbf5151bfb7ecc436571c6f3cff0fee5d671bb41251e281e108c5
     name: gcc
     evr: 11.5.0-17.el9_9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.2.src.rpm
     repoid: ubi-9-for-s390x-baseos-source-rpms
-    size: 20524270
-    checksum: sha256:341a60277f0acd08c83da9051a513124280d617425e7e68747d27cb85ac285aa
+    size: 20530003
+    checksum: sha256:9416be5e03a730befdca057f06db0eb1c056ec23fa9d46e88e7b9a59af440353
     name: glibc
-    evr: 2.34-290.el9_9
+    evr: 2.34-290.el9_9.2
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/l/libxcrypt-4.4.18-3.el9.src.rpm
     repoid: ubi-9-for-s390x-baseos-source-rpms
     size: 543970
@@ -227,12 +269,12 @@ arches:
     checksum: sha256:a5cc45d6c158b255cda528c496dbb8bc7783acb9898b97a39a1811230e102d7c
     name: make
     evr: 1:4.3-8.el9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/o/openssl-3.5.9-1.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/o/openssl-3.5.10-1.el9_9.src.rpm
     repoid: ubi-9-for-s390x-baseos-source-rpms
-    size: 54059665
-    checksum: sha256:260f03b85c0f0b1169b4a5ac67afe7a8b1537ef9f3153ffc637d498a56a9ef6a
+    size: 54205691
+    checksum: sha256:b998618b7537c534c7cbb97c71c85307f09733052f1246b07c422ec2be673bc4
     name: openssl
-    evr: 1:3.5.9-1.el9_9
+    evr: 1:3.5.10-1.el9_9
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/source/SRPMS/Packages/p/pkgconf-1.7.3-10.el9.src.rpm
     repoid: ubi-9-for-s390x-baseos-source-rpms
     size: 310904
@@ -256,20 +298,20 @@ arches:
     name: gcc
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-devel-2.34-290.el9_9.2.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 47017
-    checksum: sha256:0a709e953cf9f7558e879e0b0094311c221b7a5f65c91474ed80dc5879442457
+    size: 46266
+    checksum: sha256:96240bba149cd8be734f7378393b448cf08bc460b2f3a78818f6b2644103f73e
     name: glibc-devel
-    evr: 2.34-290.el9_9
-    sourcerpm: glibc-2.34-290.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.x86_64.rpm
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/glibc-headers-2.34-290.el9_9.2.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 567423
-    checksum: sha256:40589cc57b4a60d2eb35215b90b0e9466cbaf0b9d00f8474c7d6c0e267a84d77
+    size: 566703
+    checksum: sha256:1c3412d29073e83aae029c23bee09a27c24bc5166b2d6f68019ccc3a5e0471b8
     name: glibc-headers
-    evr: 2.34-290.el9_9
-    sourcerpm: glibc-2.34-290.el9_9.src.rpm
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/golang-1.27.4-1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
     size: 1522950
@@ -298,13 +340,13 @@ arches:
     name: golang-src
     evr: 1.27.4-1.el9_9
     sourcerpm: golang-1.27.4-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.29.1.el9_9.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 2812077
-    checksum: sha256:0c0d5091d51ca0a990f293a1583c34c2b56fb83e5259f9151c0507b5a5cb98dc
+    size: 2828717
+    checksum: sha256:e526c0ab0dee3bb2a2ce66efcab9191121a943e43ea10a4fe0407ba0a7f32ce1
     name: kernel-headers
-    evr: 5.14.0-741.29.1.el9_9
-    sourcerpm: kernel-5.14.0-741.29.1.el9_9.src.rpm
+    evr: 5.14.0-741.33.1.el9_9
+    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
     size: 66075
@@ -319,13 +361,13 @@ arches:
     name: libxcrypt-devel
     evr: 4.4.18-3.el9
     sourcerpm: libxcrypt-4.4.18-3.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/o/openssl-devel-3.5.9-1.el9_9.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/o/openssl-devel-3.5.10-1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 5045036
-    checksum: sha256:5eab24ea8ff75877b9454b423102248b37f5e15837ae8ecd1808077ee4495fca
+    size: 5057555
+    checksum: sha256:16c3521eb6d6ab47109306671aed1c03e6ca73cc8e0ed35885bfc2188f36ecda
     name: openssl-devel
-    evr: 1:3.5.9-1.el9_9
-    sourcerpm: openssl-3.5.9-1.el9_9.src.rpm
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/b/binutils-2.35.2-72.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-baseos-rpms
     size: 4821853
@@ -354,6 +396,34 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-2.34-290.el9_9.2.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 2084959
+    checksum: sha256:ec14a172d9d50cb84956a4771b97693a6533d4ba5121287a8384fc121dd15b7e
+    name: glibc
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-common-2.34-290.el9_9.2.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 321438
+    checksum: sha256:98e2a11467d4e461f70813b501d6a302cd75a8393f7e74c05b31fd6d760fdc54
+    name: glibc-common
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-langpack-en-2.34-290.el9_9.2.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 684089
+    checksum: sha256:877f1ebfa74f442463b63a7fee417cc13e74385f597eaa01f8bafe45546b3ac1
+    name: glibc-langpack-en
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-minimal-langpack-2.34-290.el9_9.2.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 30441
+    checksum: sha256:d326da350a3b63f2061ce9a1fc1c00b12842f1d0cc23f989ba08ae51772450dd
+    name: glibc-minimal-langpack
+    evr: 2.34-290.el9_9.2
+    sourcerpm: glibc-2.34-290.el9_9.2.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/l/libpkgconf-1.7.3-10.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-baseos-rpms
     size: 38387
@@ -368,6 +438,20 @@ arches:
     name: make
     evr: 1:4.3-8.el9
     sourcerpm: make-4.3-8.el9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/o/openssl-3.5.10-1.el9_9.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 1577067
+    checksum: sha256:3c254ef9d90dfe1b0572b10a2338e0f6b5ae85fd6a916e6b6134d89abdb1d4a2
+    name: openssl
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/o/openssl-libs-3.5.10-1.el9_9.x86_64.rpm
+    repoid: ubi-9-for-x86_64-baseos-rpms
+    size: 2442014
+    checksum: sha256:060d468c4132dd45abb1f56b61fce22269d094846938e85e6cc8f87f6f857596
+    name: openssl-libs
+    evr: 1:3.5.10-1.el9_9
+    sourcerpm: openssl-3.5.10-1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/p/pkgconf-1.7.3-10.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-baseos-rpms
     size: 45675
@@ -426,12 +510,12 @@ arches:
     checksum: sha256:2b68dc5e93cbbf5151bfb7ecc436571c6f3cff0fee5d671bb41251e281e108c5
     name: gcc
     evr: 11.5.0-17.el9_9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/g/glibc-2.34-290.el9_9.2.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
-    size: 20524270
-    checksum: sha256:341a60277f0acd08c83da9051a513124280d617425e7e68747d27cb85ac285aa
+    size: 20530003
+    checksum: sha256:9416be5e03a730befdca057f06db0eb1c056ec23fa9d46e88e7b9a59af440353
     name: glibc
-    evr: 2.34-290.el9_9
+    evr: 2.34-290.el9_9.2
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/l/libxcrypt-4.4.18-3.el9.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
     size: 543970
@@ -444,12 +528,12 @@ arches:
     checksum: sha256:a5cc45d6c158b255cda528c496dbb8bc7783acb9898b97a39a1811230e102d7c
     name: make
     evr: 1:4.3-8.el9
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/o/openssl-3.5.9-1.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/o/openssl-3.5.10-1.el9_9.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
-    size: 54059665
-    checksum: sha256:260f03b85c0f0b1169b4a5ac67afe7a8b1537ef9f3153ffc637d498a56a9ef6a
+    size: 54205691
+    checksum: sha256:b998618b7537c534c7cbb97c71c85307f09733052f1246b07c422ec2be673bc4
     name: openssl
-    evr: 1:3.5.9-1.el9_9
+    evr: 1:3.5.10-1.el9_9
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/source/SRPMS/Packages/p/pkgconf-1.7.3-10.el9.src.rpm
     repoid: ubi-9-for-x86_64-baseos-source-rpms
     size: 310904
