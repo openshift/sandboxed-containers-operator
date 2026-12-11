@@ -301,6 +301,18 @@ func GetImageForComponent(componentName string, client client.Client) (string, e
 	return "", fmt.Errorf("empty result for image name")
 }
 
+// getExtensionImageOverrides returns user-provided extension image
+// overrides from the controller-manager environment. These are the only
+// mechanism for the operator to directly control the extension images; when
+// unset (empty), the DaemonSet resolves the images on each node from the
+// node's own machine config, falling back to version-based payload
+// resolution. This keeps the operator out of the resolution path on normal
+// clusters while still allowing explicit overrides for debugging, pinned
+// versions, or development.
+func getExtensionImageOverrides() (string, string) {
+	return os.Getenv("EXTENSION_IMAGE_OVERRIDE"), os.Getenv("EXTENSION_IMAGE_EL10_OVERRIDE")
+}
+
 // GetOpenshiftVersion reads the ClusterVersion CR and returns "major.minor".
 func GetOpenshiftVersion(ctx context.Context, c client.Client) (string, error) {
 	cv := &configv1.ClusterVersion{}
