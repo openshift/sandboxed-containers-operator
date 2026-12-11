@@ -484,7 +484,7 @@ spec:
                 - name: RELATED_IMAGE_KATA_DAEMONSET
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:c0dbefbd0271b2343664506ffd34358eef3f302204a9ed9df676602a21add44e
                 - name: RELATED_IMAGE_KATA_MONITOR
-                  value: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:9d6d05d2bf4b4d10d07e7cc0ed92030c3adaad4d6324da3e19e62b8a0380c10a
+                  value: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:8006a37e27f4140428da4f97ff15480772c2b3657ec5c81cde0cf53b82d515ca
                 - name: RELATED_IMAGE_CAA
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:3c4e65ba5ae75ece53bc04ada0331f1c3f94c9e0895fb3919e00a0c6b990516b
                 - name: RELATED_IMAGE_PEERPODS_WEBHOOK
@@ -640,7 +640,7 @@ spec:
   relatedImages:
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:c0dbefbd0271b2343664506ffd34358eef3f302204a9ed9df676602a21add44e
     name: kata-daemonset
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:9d6d05d2bf4b4d10d07e7cc0ed92030c3adaad4d6324da3e19e62b8a0380c10a
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:8006a37e27f4140428da4f97ff15480772c2b3657ec5c81cde0cf53b82d515ca
     name: kata-monitor
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:3c4e65ba5ae75ece53bc04ada0331f1c3f94c9e0895fb3919e00a0c6b990516b
     name: caa
