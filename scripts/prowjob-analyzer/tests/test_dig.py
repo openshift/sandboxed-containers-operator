@@ -48,6 +48,26 @@ class TestAnalyzeProwjobLocalOnly(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_moved_resolver_artifact_is_read_after_setup_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            prowjob = {
+                'spec': {'job': 'periodic-ci-openshift-sandboxed-containers-operator-devel-'
+                                'downstream-candidate422-azure-ipi-coco'},
+                'status': {'state': 'failure', 'build_id': '42'},
+            }
+            with open(os.path.join(root, 'prowjob.json'), 'w', encoding='utf-8') as f:
+                json.dump(prowjob, f)
+            artifact_dir = os.path.join(root, 'artifacts', 'azure-ipi-coco',
+                                        'sandboxed-containers-operator-pre-resolve-catalog-images', 'artifacts')
+            os.makedirs(artifact_dir)
+            with open(os.path.join(artifact_dir, 'catalog-images.txt'), 'w', encoding='utf-8') as f:
+                f.write('CATALOG_SOURCE_IMAGE=quay.io/example/osc:1.14.0-1796663739\n'
+                        'TRUSTEE_CATALOG_SOURCE_IMAGE=quay.io/example/trustee:1.3.0-1796797466\n')
+            result = analyze_prowjob(url=None, artifact_source=root)
+            self.assertIsNotNone(result)
+            self.assertEqual(result['metadata']['full_tag'], '1.14.0-1796663739')
+            self.assertEqual(result['metadata']['trustee_catalog_full_tag'], '1.3.0-1796797466')
+
     def test_tarball_without_url_uses_file_uri_when_no_status_url(self) -> None:
         root = tempfile.mkdtemp()
         try:
@@ -87,6 +107,45 @@ class TestDigCLI(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('artifacts', proc.stderr.lower())
+
+    def test_failed_setup_reports_early_catalog_artifact_without_later_csv(self) -> None:
+        dig_py = os.path.join(os.path.dirname(__file__), '..', 'dig.py')
+        with tempfile.TemporaryDirectory() as root:
+            prowjob = {
+                'spec': {'job': 'periodic-ci-openshift-sandboxed-containers-operator-devel-'
+                                'downstream-candidate422-azure-ipi-coco'},
+                'status': {'state': 'failure', 'build_id': '42'},
+            }
+            with open(os.path.join(root, 'prowjob.json'), 'w', encoding='utf-8') as f:
+                json.dump(prowjob, f)
+            artifact_dir = os.path.join(root, 'artifacts', 'azure-ipi-coco',
+                                        'sandboxed-containers-operator-resolve-catalog-images', 'artifacts')
+            os.makedirs(artifact_dir)
+            with open(os.path.join(artifact_dir, 'catalog-images.txt'), 'w', encoding='utf-8') as f:
+                f.write('CATALOG_SOURCE_IMAGE=quay.io/example/osc:1.14.0-1796663739\n'
+                        'TRUSTEE_CATALOG_SOURCE_IMAGE=quay.io/example/trustee:1.3.0-1796797466\n')
+
+            def run(*args):
+                return subprocess.run(
+                    [sys.executable, dig_py, '--artifacts', root, *args],
+                    capture_output=True, text=True,
+                    cwd=os.path.join(os.path.dirname(__file__), '..'),
+                )
+
+            json_proc = run('--json')
+            self.assertEqual(json_proc.returncode, 1, json_proc.stderr)
+            report = json.loads(json_proc.stdout[json_proc.stdout.index('{'):])
+            self.assertEqual(report['metadata']['catalog_full_tag'], '1.14.0-1796663739')
+            self.assertEqual(report['metadata']['trustee_catalog_full_tag'], '1.3.0-1796797466')
+            human = run()
+            self.assertEqual(human.returncode, 1, human.stderr)
+            self.assertIn('**Catalog Tag**: `1.14.0-1796663739`', human.stdout)
+            self.assertIn('**Trustee Catalog Tag**: `1.3.0-1796797466`', human.stdout)
+            csv_proc = run('--csv')
+            self.assertEqual(csv_proc.returncode, 1, csv_proc.stderr)
+            rows = list(csv.reader(io.StringIO(csv_proc.stdout)))
+            self.assertEqual(len(rows[0]), 45)
+            self.assertEqual(dict(zip(*rows))['catalog_full_tag'], '1.14.0-1796663739')
 
     def test_kata_bats_failures_in_json_and_csv(self) -> None:
         dig_py = os.path.join(os.path.dirname(__file__), '..', 'dig.py')

@@ -18,8 +18,10 @@ from lib.metadata_extractor import (
     extract_kata_rpm_version,
     extract_metadata,
     fetch_record_metadata,
+    fetch_resolved_catalog_images,
     parse_catalog_tag,
     parse_record_metadata_csv,
+    parse_resolved_catalog_images,
 )
 
 
@@ -213,9 +215,69 @@ class TestFetchRecordMetadata(unittest.TestCase):
         self.assertIsNone(fetch_record_metadata('http://x', 'aws-ipi-kata'))
 
 
+class TestResolvedCatalogImages(unittest.TestCase):
+    def test_parses_both_images_and_empty_ga_values(self) -> None:
+        content = (b'CATALOG_SOURCE_IMAGE=quay.io/example/osc:1.14.0-1796663739\n'
+                   b'TRUSTEE_CATALOG_SOURCE_IMAGE=quay.io/example/trustee:1.3.0-1796797466\n')
+        self.assertEqual(parse_resolved_catalog_images(content), {
+            'CATALOG_SOURCE_IMAGE': 'quay.io/example/osc:1.14.0-1796663739',
+            'TRUSTEE_CATALOG_SOURCE_IMAGE': 'quay.io/example/trustee:1.3.0-1796797466',
+        })
+        self.assertEqual(parse_resolved_catalog_images(
+            b'CATALOG_SOURCE_IMAGE=\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n'
+        ), {'CATALOG_SOURCE_IMAGE': '', 'TRUSTEE_CATALOG_SOURCE_IMAGE': ''})
+
+    def test_invalid_or_incomplete_artifacts_are_ignored(self) -> None:
+        for content in (
+            None, b'', b'<!doctype html><html></html>', b'\xff',
+            b'CATALOG_SOURCE_IMAGE=quay.io/example/osc:latest\n',
+            b'CATALOG_SOURCE_IMAGE=a\nCATALOG_SOURCE_IMAGE=b\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n',
+            b'CATALOG_SOURCE_IMAGE=$(touch${IFS}file)\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n',
+        ):
+            with self.subTest(content=content):
+                self.assertIsNone(parse_resolved_catalog_images(content))
+
+    @patch('lib.metadata_extractor.fetch_artifact')
+    def test_fetches_resolver_artifact(self, mock_fetch) -> None:
+        mock_fetch.return_value = b'CATALOG_SOURCE_IMAGE=a:tag\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n'
+        result = fetch_resolved_catalog_images('http://x', 'azure-ipi-coco')
+        self.assertEqual(result['CATALOG_SOURCE_IMAGE'], 'a:tag')
+        mock_fetch.assert_called_once_with(
+            'http://x',
+            'artifacts/azure-ipi-coco/sandboxed-containers-operator-pre-resolve-catalog-images/artifacts/catalog-images.txt',
+        )
+
+    @patch('lib.metadata_extractor.fetch_artifact')
+    def test_legacy_resolver_artifact_is_used_when_new_path_is_missing(self, mock_fetch) -> None:
+        mock_fetch.side_effect = [None, b'CATALOG_SOURCE_IMAGE=old:tag\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n']
+        result = fetch_resolved_catalog_images('http://x', 'azure-ipi-coco')
+        self.assertEqual(result['CATALOG_SOURCE_IMAGE'], 'old:tag')
+        self.assertEqual(mock_fetch.call_count, 2)
+        self.assertEqual(
+            mock_fetch.call_args_list[1].args[1],
+            'artifacts/azure-ipi-coco/sandboxed-containers-operator-resolve-catalog-images/artifacts/catalog-images.txt',
+        )
+
+    @patch('lib.metadata_extractor.fetch_artifact')
+    def test_malformed_new_artifact_falls_back_to_legacy(self, mock_fetch) -> None:
+        mock_fetch.side_effect = [b'invalid', b'CATALOG_SOURCE_IMAGE=old:tag\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n']
+        self.assertEqual(fetch_resolved_catalog_images('http://x', 'azure-ipi-coco')['CATALOG_SOURCE_IMAGE'], 'old:tag')
+
+    @patch('lib.metadata_extractor.fetch_artifact')
+    def test_new_empty_artifact_does_not_fall_back(self, mock_fetch) -> None:
+        mock_fetch.return_value = b'CATALOG_SOURCE_IMAGE=\nTRUSTEE_CATALOG_SOURCE_IMAGE=\n'
+        self.assertEqual(fetch_resolved_catalog_images('http://x', 'azure-ipi-coco')['CATALOG_SOURCE_IMAGE'], '')
+        mock_fetch.assert_called_once()
+
+
 class TestExtractMetadataIntegration(unittest.TestCase):
     """End-to-end: extract_metadata() should prefer record-metadata's CSV
     over the legacy env-var/build-log extraction for both KATA-6339 fields."""
+
+    def setUp(self) -> None:
+        patcher = patch('lib.metadata_extractor.fetch_resolved_catalog_images', return_value=None)
+        self.mock_resolved = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _prowjob_data(self, catalog_image='quay.io/redhat-user-workloads/ose-osc-tenant/osc-test-fbc:latest'):
         return {
@@ -292,6 +354,78 @@ class TestExtractMetadataIntegration(unittest.TestCase):
         self.assertEqual(metadata['catalog_build_date_source'], 'not set')
         self.assertEqual(metadata['kata_rpm_version'], 'legacy-parsed-version')
         self.assertEqual(metadata['kata_rpm_source'], 'installed')
+
+    @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
+    @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)
+    @patch('lib.metadata_extractor.extract_ocp_version_from_release_artifact', return_value=None)
+    @patch('lib.metadata_extractor.fetch_record_metadata', return_value=None)
+    def test_resolved_images_survive_failure_before_record_metadata(
+        self, mock_record, mock_ocp, mock_rpm, mock_channel
+    ) -> None:
+        self.mock_resolved.return_value = {
+            'CATALOG_SOURCE_IMAGE': 'quay.io/example/osc:1.14.0-1796663739',
+            'TRUSTEE_CATALOG_SOURCE_IMAGE': 'quay.io/example/trustee:1.3.0-1796797466',
+        }
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['catalog_source_image'], self.mock_resolved.return_value['CATALOG_SOURCE_IMAGE'])
+        self.assertEqual(metadata['full_tag'], '1.14.0-1796663739')
+        self.assertEqual(metadata['catalog_build_date_source'], 'resolve-catalog-images')
+        self.assertEqual(metadata['trustee_catalog_source_image'], self.mock_resolved.return_value['TRUSTEE_CATALOG_SOURCE_IMAGE'])
+        self.assertEqual(metadata['trustee_catalog_full_tag'], '1.3.0-1796797466')
+
+    @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
+    @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)
+    @patch('lib.metadata_extractor.extract_ocp_version_from_release_artifact', return_value=None)
+    @patch('lib.metadata_extractor.fetch_record_metadata')
+    def test_csv_build_time_only_applies_to_matching_resolved_tag(
+        self, mock_record, mock_ocp, mock_rpm, mock_channel
+    ) -> None:
+        self.mock_resolved.return_value = {
+            'CATALOG_SOURCE_IMAGE': 'quay.io/example/osc:1.14.0-1796663739',
+            'TRUSTEE_CATALOG_SOURCE_IMAGE': '',
+        }
+        mock_record.return_value = {'catalog_tag': '1.0.0-123', 'build_time': 'wrong',
+                                    'kata_rpm_version': 'kata-123'}
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['full_tag'], '1.14.0-1796663739')
+        self.assertNotEqual(metadata['catalog_build_date'], 'wrong')
+        self.assertEqual(metadata['catalog_build_date_source'], 'resolve-catalog-images')
+        self.assertEqual(metadata['kata_rpm_version'], 'kata-123')
+
+        mock_record.return_value.update(catalog_tag='1.14.0-1796663739', build_time='2026-12-07T17:28:21Z')
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['catalog_build_date'], '2026-12-07T17:28:21Z')
+        self.assertEqual(metadata['catalog_build_date_source'], 'record-metadata')
+
+    @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
+    @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)
+    @patch('lib.metadata_extractor.extract_ocp_version_from_release_artifact', return_value=None)
+    @patch('lib.metadata_extractor.fetch_record_metadata')
+    def test_empty_resolved_ga_images_do_not_fall_back_to_stale_inputs(
+        self, mock_record, mock_ocp, mock_rpm, mock_channel
+    ) -> None:
+        self.mock_resolved.return_value = {'CATALOG_SOURCE_IMAGE': '', 'TRUSTEE_CATALOG_SOURCE_IMAGE': ''}
+        mock_record.return_value = {'catalog_tag': '1.0.0-123', 'build_time': 'old'}
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['catalog_source_image'], '')
+        self.assertEqual(metadata['full_tag'], '')
+        self.assertEqual(metadata['trustee_catalog_source_image'], '')
+
+    @patch('lib.metadata_extractor.fetch_build_date_from_quay', return_value='unknown')
+    @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
+    @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)
+    @patch('lib.metadata_extractor.extract_ocp_version_from_release_artifact', return_value=None)
+    @patch('lib.metadata_extractor.fetch_record_metadata', return_value=None)
+    def test_resolved_digest_references_are_preserved(
+        self, mock_record, mock_ocp, mock_rpm, mock_channel, mock_quay
+    ) -> None:
+        self.mock_resolved.return_value = {
+            'CATALOG_SOURCE_IMAGE': 'quay.io/example/osc@sha256:abc123',
+            'TRUSTEE_CATALOG_SOURCE_IMAGE': 'quay.io/example/trustee@sha256:def456',
+        }
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['full_tag'], 'sha256:abc123')
+        self.assertEqual(metadata['trustee_catalog_full_tag'], 'sha256:def456')
 
 
 if __name__ == "__main__":
