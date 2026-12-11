@@ -47,9 +47,6 @@ spec:
       kind: KataConfig
       name: kataconfigs.kataconfiguration.openshift.io
       version: v1
-    - kind: PeerPod
-      name: peerpods.confidentialcontainers.org
-      version: v1alpha1
   description: |-
     With OpenShift sandboxed containers, you can run workloads in lightweight
     virtual machines, each with its own isolated kernel. Based on the Kata
