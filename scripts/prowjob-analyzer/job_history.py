@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
+from lib.timestamps import utc_timestamp
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s', stream=sys.stderr)
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ def _parse_started(value: str) -> Optional[datetime]:
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return datetime.fromisoformat(utc_timestamp(value).replace('Z', '+00:00'))
     except ValueError:
         return None
 
@@ -214,7 +215,7 @@ def build_to_record(build: Dict) -> Dict:
     duration_ns = build.get('Duration') or 0
     return {
         'id': build.get('ID', ''),
-        'started': build.get('Started', ''),
+        'started': utc_timestamp(build.get('Started', '')),
         'duration_seconds': int(duration_ns) // 1_000_000_000 if duration_ns else 0,
         'result': build.get('Result', ''),
         'url': urljoin(PROW_BASE, spyglass) if spyglass else '',

@@ -2,6 +2,8 @@
 
 A tool for analyzing OpenShift Prow job results, specifically tailored for OpenShift Sandboxed Containers (OSC) testing.
 
+Report timestamps default to UTC. Timestamps without an offset are assumed to be UTC.
+
 ## Overview
 
 The Prow Job Analyzer provides comprehensive analysis of Prow job runs, extracting metadata, determining pass/fail status, and identifying failure locations and root causes.
