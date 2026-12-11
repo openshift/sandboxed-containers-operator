@@ -18,6 +18,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
 
 # Parse options
 DRY_RUN=false
@@ -33,17 +34,6 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-
-repo_to_github() {
-    case "$1" in
-        osc)               echo "openshift/sandboxed-containers-operator" ;;
-        cloud-api-adaptor) echo "openshift/cloud-api-adaptor" ;;
-        compute-artifacts) echo "openshift/confidential-compute-artifacts" ;;
-        kata-containers)   echo "openshift/kata-containers" ;;
-        podvm-scripts)     echo "confidential-devhub/coco-podvm-scripts" ;;
-        *)                 echo "" ;;
-    esac
-}
 
 # Returns 0 if the PR title matches a known skip pattern.
 is_skip_pattern() {

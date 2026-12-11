@@ -6,17 +6,11 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
+
 PR_TYPE=""
 REPO_FILTER=""
-
-# Repository mapping
-declare -A REPOS=(
-    ["kata-containers"]="https://github.com/openshift/kata-containers"
-    ["cloud-api-adaptor"]="https://github.com/openshift/cloud-api-adaptor"
-    ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
-    ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
-    ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
-)
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -67,8 +61,17 @@ is_mintmaker_pr() {
     [[ "$title" == "Update registry.redhat.io/rhel9/rhel-bootc"* ]] && return 0
     [[ "$title" == "Update registry.redhat.io/ubi9"* ]] && return 0
     # Grouped UBI base image updates (renovate.json groupName: "ubi base images")
+    # We need to keep both individual update titles and grouped titles referenced,
+    # because Mintmaker will keep using the single-title if only one image needs
+    # to be updated when it runs.
     [[ "$title" == "chore(deps): update ubi base images"* ]] && return 0
     [[ "$title" == "Update ubi base images"* ]] && return 0
+    # Grouped Dockerfile base image updates (renovate.json groupName:
+    # "container base images"), used by the console plugin repositories
+    # (ubi9 nodejs builder image + ubi9 nginx base image)
+    [[ "$title" == "chore(deps): update container base images"* ]] && return 0
+    [[ "$title" == "Update container base images"* ]] && return 0
+    # RPM lockfiles and git submodules
     [[ "$title" == "chore(deps): refresh rpm lockfiles"* ]] && return 0
     [[ "$title" == "Update podvm-payload/kata-containers digest"* ]] && return 0
     [[ "$title" == "chore(deps): update podvm-payload/kata-containers"* ]] && return 0

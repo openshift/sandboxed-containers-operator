@@ -8,17 +8,12 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
+
 REPO_URL=""
 PR_NUMBER=""
 REASON=""
-
-declare -A REPOS=(
-    ["kata-containers"]="https://github.com/openshift/kata-containers"
-    ["cloud-api-adaptor"]="https://github.com/openshift/cloud-api-adaptor"
-    ["compute-artifacts"]="https://github.com/openshift/confidential-compute-artifacts"
-    ["podvm-scripts"]="https://github.com/confidential-devhub/coco-podvm-scripts"
-    ["osc"]="https://github.com/openshift/sandboxed-containers-operator"
-)
 
 while [[ $# -gt 0 ]]; do
     case $1 in

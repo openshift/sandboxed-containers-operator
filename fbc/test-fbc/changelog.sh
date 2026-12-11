@@ -135,7 +135,7 @@ function get_repo_for_image() {
         "osc-dm-verity-image")
             echo "https://github.com/confidential-devhub/coco-podvm-scripts"
             ;;
-        "osc-pccs" | "osc-tdx-qgs" | "osc-storage-helper")
+        "osc-storage-helper")
             echo "https://github.com/openshift/confidential-compute-artifacts"
             ;;
     esac
