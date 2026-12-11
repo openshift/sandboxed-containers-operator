@@ -17,15 +17,12 @@ from .fetcher import fetch_artifact, extract_variant_from_job_name
 
 logger = logging.getLogger(__name__)
 
-# ``sandboxed-containers-operator-pre`` chain order (see the `release` repo's
-# sandboxed-containers-operator-pre-chain.yaml): install-osc-operator (resolves
-# a ``:latest`` CATALOG_SOURCE_IMAGE tag to the real build tag) runs *before*
-# update-kata-rpm (installs the RPM, if requested), which runs *before*
-# record-metadata (writes a single CSV with the already-resolved catalog tag,
-# a Quay-queried build time, and the RPM version). record-metadata is the
-# authoritative, purpose-built source for both fields this module used to
-# struggle with (KATA-6339); the older per-field extractors below are kept
-# only as a fallback for jobs that predate this step.
+# The resolver runs before operator installation and writes both image
+# references. record-metadata runs later and supplies the RPM version and
+# build time; its catalog tag also supports jobs predating the resolver.
+RESOLVE_CATALOG_IMAGES_STEP = 'sandboxed-containers-operator-pre-resolve-catalog-images'
+LEGACY_RESOLVE_CATALOG_IMAGES_STEP = 'sandboxed-containers-operator-resolve-catalog-images'
+RESOLVE_CATALOG_IMAGES_PATH = 'catalog-images.txt'
 RECORD_METADATA_STEP = 'sandboxed-containers-operator-record-metadata'
 RECORD_METADATA_CSV_PATH = 'test-metadata.csv'
 # NOT "sandboxed-containers-operator-get-kata-rpm" -- that step name never
@@ -305,6 +302,14 @@ def _parse_tag_version_info(tag: str) -> Dict:
     return info
 
 
+def _image_reference_tag(image: str) -> str:
+    """Return a tag or digest without querying the image registry."""
+    if '@' in image:
+        return image.rsplit('@', 1)[1]
+    name = image.rsplit('/', 1)[-1]
+    return name.rsplit(':', 1)[1] if ':' in name else ''
+
+
 def parse_catalog_tag(catalog_image: str) -> Dict:
     """
     Parse catalog image tag to extract version and timestamp.
@@ -315,14 +320,8 @@ def parse_catalog_tag(catalog_image: str) -> Dict:
     Problem values for build_date: "not set", "invalid-timestamp", "quay-unavailable",
     "quay-not-found", "unknown".
 
-    Note: for jobs with the ``sandboxed-containers-operator-record-metadata``
-    step (see ``fetch_record_metadata``), ``catalog_image`` here is usually
-    the *unresolved* value from prowjob.json's env vars (e.g. a literal
-    ``...osc-test-fbc:latest``, since ci-operator configs set it statically) --
-    not the real tag actually pulled at runtime, which install-osc-operator
-    only resolves and records on the live cluster. ``extract_metadata``
-    prefers the record-metadata CSV's already-resolved tag when available and
-    only falls back to this function's output otherwise.
+    Values from prowjob.json may be unresolved; ``extract_metadata`` prefers
+    the resolver artifact, then the record-metadata CSV, when available.
 
     Args:
         catalog_image: Full catalog image string (e.g., quay.io/.../osc-test-fbc:1.11.1-1765791442)
@@ -354,15 +353,46 @@ def parse_catalog_tag(catalog_image: str) -> Dict:
         catalog_info['catalog_build_date'] = fetch_build_date_from_quay(catalog_image)
         return catalog_info
 
-    # Check if using tag format (with :)
-    if ':' not in catalog_image:
+    # A registry port is not a tag; the separator must follow the last slash.
+    tag = _image_reference_tag(catalog_image)
+    if not tag:
         return catalog_info
 
-    # Extract tag from image
-    tag = catalog_image.split(':')[-1]
     catalog_info['full_tag'] = tag
     catalog_info.update(_parse_tag_version_info(tag))
     return catalog_info
+
+
+def parse_resolved_catalog_images(content: bytes) -> Optional[Dict[str, str]]:
+    """Parse the resolver's data file without evaluating it as shell code."""
+    if not content:
+        return None
+    try:
+        text = content.decode('utf-8')
+    except UnicodeDecodeError:
+        return None
+
+    keys = {'CATALOG_SOURCE_IMAGE', 'TRUSTEE_CATALOG_SOURCE_IMAGE'}
+    images = {}
+    for line in text.splitlines():
+        name, separator, value = line.partition('=')
+        if name not in keys:
+            continue
+        if (not separator or name in images or
+                (value and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]*', value))):
+            return None
+        images[name] = value
+    return images if keys == images.keys() else None
+
+
+def fetch_resolved_catalog_images(base_url: str, variant: str) -> Optional[Dict[str, str]]:
+    """Prefer the renamed resolver artifact, retaining pre-rename jobs."""
+    for step in (RESOLVE_CATALOG_IMAGES_STEP, LEGACY_RESOLVE_CATALOG_IMAGES_STEP):
+        path = f"artifacts/{variant}/{step}/artifacts/{RESOLVE_CATALOG_IMAGES_PATH}"
+        images = parse_resolved_catalog_images(fetch_artifact(base_url, path))
+        if images is not None:
+            return images
+    return None
 
 
 # CSV field values that mean "this wasn't actually captured", written by
@@ -654,23 +684,26 @@ def extract_metadata(prowjob_data: Dict, base_url: str) -> Dict:
         'build_id': prowjob_data.get('build_id', 'unknown'),
     }
 
-    # Extract build information from prowjob.json env vars. Note this is
-    # usually the *unresolved* CATALOG_SOURCE_IMAGE (e.g. a static "...:latest"
-    # from the ci-operator config), not the real tag actually pulled at
-    # runtime -- see fetch_record_metadata below for that.
+    # Values from prowjob.json are usually unresolved. The resolver artifact
+    # takes precedence, including explicitly empty values for GA catalogs.
     build_info = extract_build_info(prowjob_data)
-
-    # If catalog source not in env vars, try the legacy extended.log fallback
-    # (dead for any post-OTP-removal job; see extract_catalog_from_extended_log).
-    if not build_info.get('catalog_source_image') and variant:
+    resolved_images = fetch_resolved_catalog_images(base_url, variant) if variant else None
+    if resolved_images is not None:
+        catalog_image = resolved_images['CATALOG_SOURCE_IMAGE']
+        trustee_image = resolved_images['TRUSTEE_CATALOG_SOURCE_IMAGE']
+        build_info['catalog_source_image'] = catalog_image
+        build_info.update(parse_catalog_tag(catalog_image))
+        build_info['catalog_build_date_source'] = 'resolve-catalog-images' if catalog_image else 'not set'
+        build_info['trustee_catalog_source_image'] = trustee_image
+        build_info['trustee_catalog_full_tag'] = _image_reference_tag(trustee_image)
+    elif not build_info.get('catalog_source_image') and variant:
+        # Legacy OTP logs are only relevant to jobs without a resolver artifact.
         catalog_from_log = extract_catalog_from_extended_log(base_url, variant)
         if catalog_from_log:
             build_info['catalog_source_image'] = catalog_from_log
-            # Re-parse catalog tag with the newly found image
-            catalog_info = parse_catalog_tag(catalog_from_log)
-            build_info.update(catalog_info)
-
-    build_info['catalog_build_date_source'] = 'prowjob-env' if build_info.get('catalog_source_image') else 'not set'
+            build_info.update(parse_catalog_tag(catalog_from_log))
+    if resolved_images is None:
+        build_info['catalog_build_date_source'] = 'prowjob-env' if build_info.get('catalog_source_image') else 'not set'
 
     metadata.update(build_info)
 
@@ -688,24 +721,23 @@ def extract_metadata(prowjob_data: Dict, base_url: str) -> Dict:
         metadata['kata_rpm_version'] = 'unknown'
         metadata['kata_rpm_source'] = 'unknown'
 
-    # Prefer the sandboxed-containers-operator-record-metadata step's CSV: it
-    # runs after install-osc-operator resolved ":latest" to the real tag and
-    # after update-kata-rpm actually installed the RPM, and it queries Quay
-    # itself for build_time. This is what fixes KATA-6339 ("catalog isn't
-    # always extracted and translated to a date" / "rpm version isn't always
-    # captured") -- those legacy extractors above either read the unresolved
-    # env var or a step path/name that no longer (or never) existed.
+    # The later CSV provides the RPM and can supply a build time for the
+    # resolved OSC tag. Without a resolver artifact it also supplies the tag.
     if variant:
         record_metadata = fetch_record_metadata(base_url, variant)
         if record_metadata:
             catalog_tag = record_metadata.get('catalog_tag', '')
             build_time = record_metadata.get('build_time', '')
             if catalog_tag not in _RECORD_METADATA_PROBLEM_VALUES:
-                metadata['full_tag'] = catalog_tag
-                metadata.update(_parse_tag_version_info(catalog_tag))
-                metadata['catalog_build_date_source'] = 'record-metadata'
-                if build_time not in _RECORD_METADATA_PROBLEM_VALUES:
+                if resolved_images is None:
+                    metadata['full_tag'] = catalog_tag
+                    metadata.update(_parse_tag_version_info(catalog_tag))
+                    metadata['catalog_build_date_source'] = 'record-metadata'
+                if (resolved_images is None or (
+                    resolved_images['CATALOG_SOURCE_IMAGE'] and catalog_tag == metadata['full_tag']
+                )) and build_time not in _RECORD_METADATA_PROBLEM_VALUES:
                     metadata['catalog_build_date'] = build_time
+                    metadata['catalog_build_date_source'] = 'record-metadata'
 
             kata_rpm_version = record_metadata.get('kata_rpm_version', '')
             if kata_rpm_version not in _RECORD_METADATA_PROBLEM_VALUES:

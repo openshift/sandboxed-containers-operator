@@ -97,7 +97,8 @@ def _every_category_failing() -> dict:
     }
 
 
-def _make_report_data(result_categories: dict, status: str = 'success', state: str = 'success') -> dict:
+def _make_report_data(result_categories: dict, status: str = 'success', state: str = 'success',
+                      metadata_overrides: dict = None) -> dict:
     """Build a canonical report_data dict the way dig.py/build_report_data() would."""
     prowjob_data = {
         'state': state,
@@ -117,6 +118,7 @@ def _make_report_data(result_categories: dict, status: str = 'success', state: s
         'catalog_full_tag': 'sha256:deadbeef',
         'catalog_build_date': '2026-01-01',
     }
+    metadata.update(metadata_overrides or {})
     return build_report_data(
         prowjob_data,
         metadata,
@@ -174,6 +176,37 @@ class TestGenerateHumanReportStartTime(unittest.TestCase):
         del report_data['prowjob']['start_time']
         report = generate_human_report(report_data)
         self.assertIn('- **Started**: unknown\n', report)
+
+
+class TestCatalogReport(unittest.TestCase):
+    def test_resolved_catalogs_are_in_json_data_and_human_report(self) -> None:
+        osc_image = 'quay.io/redhat-user-workloads/ose-osc-tenant/osc-test-fbc-v1-14:1.14.0-1796663739'
+        report_data = _make_report_data(_all_pass_categories(), metadata_overrides={
+            'catalog_source_image': osc_image,
+            'full_tag': '1.14.0-1796663739',
+            'base_version': '1.14.0',
+            'trustee_catalog_source_image': 'quay.io/example/trustee:1.3.0-1796797466',
+            'trustee_catalog_full_tag': '1.3.0-1796797466',
+        })
+        metadata = report_data['metadata']
+        self.assertEqual(metadata['catalog_full_tag'], '1.14.0-1796663739')
+        self.assertEqual(metadata['trustee_catalog_source_image'], 'quay.io/example/trustee:1.3.0-1796797466')
+        self.assertEqual(metadata['trustee_catalog_full_tag'], '1.3.0-1796797466')
+        report = generate_human_report(report_data)
+        self.assertIn(f'**Catalog Image**: `{osc_image}`', report)
+        self.assertIn('**Catalog Tag**: `1.14.0-1796663739`', report)
+        self.assertIn('**Trustee Catalog Image**: `quay.io/example/trustee:1.3.0-1796797466`', report)
+        self.assertIn('**Trustee Catalog Tag**: `1.3.0-1796797466`', report)
+        self.assertNotIn('**Catalog**: Not set', report)
+
+    def test_legacy_csv_tag_is_displayed_without_a_catalog_image(self) -> None:
+        report_data = _make_report_data(_all_pass_categories(), metadata_overrides={
+            'catalog_source_image': '',
+            'full_tag': '1.11.1-1765791442',
+        })
+        report = generate_human_report(report_data)
+        self.assertIn('**Catalog Tag**: `1.11.1-1765791442`', report)
+        self.assertNotIn('**Catalog**: Not set', report)
 
 
 class TestGenerateCsvReportHeader(unittest.TestCase):
