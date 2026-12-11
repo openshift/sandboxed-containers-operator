@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -254,9 +255,18 @@ func updateConfigMap(client client.Client, logger logr.Logger, cmName string, na
 	}
 }
 
+// ErrImageTagNotFound is returned by GetImageForComponent when the release
+// payload was read successfully but does not carry the requested component
+// tag. Callers that can tolerate an absent tag (e.g. the extension images,
+// whose resolution falls through to lower tiers) can check for it with
+// errors.Is and treat it differently from transient lookup failures such as
+// an unreadable ClusterVersion or a failed release payload load.
+var ErrImageTagNotFound = errors.New("image tag not found in release payload")
+
 // GetImageForComponent retrieves the Docker image for a specified component.
 // It uses the OpenShift client to fetch the cluster version and then loads the release info.
 // It searches for the componentName in the release info and returns the corresponding Docker image.
+// It returns ErrImageTagNotFound when the payload simply does not carry the tag.
 func GetImageForComponent(componentName string, client client.Client) (string, error) {
 	// Fetch the cluster version
 	// FIXME: Look into having a single util function to return the ClusterVersion
@@ -298,7 +308,7 @@ func GetImageForComponent(componentName string, client client.Client) (string, e
 	}
 
 	// Didn't find it
-	return "", fmt.Errorf("empty result for image name")
+	return "", ErrImageTagNotFound
 }
 
 // GetOpenshiftVersion reads the ClusterVersion CR and returns "major.minor".

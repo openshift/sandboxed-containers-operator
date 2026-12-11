@@ -12,7 +12,12 @@ ARCH=$(chroot /host uname -m)
 
 case "$ARCH" in
     x86_64)
-        PACKAGES="capstone daxctl-libs edk2-ovmf ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
+        # binutils, binutils-gold, libslirp and elfutils-debuginfod-client
+        # are only needed on EL10-based RHCOS (OCP 5.x), whose base no longer
+        # ships them while the EL10 kata/qemu RPMs still require them. The
+        # EL9 extension images do not carry these RPMs, so on OCP <= 4.x the
+        # lookups below simply find nothing and skip them.
+        PACKAGES="binutils binutils-gold capstone daxctl-libs edk2-ovmf elfutils-debuginfod-client ipxe-roms-qemu kata-containers libfdt libpmem libpng librdmacm libslirp ndctl-libs pixman qemu-img qemu-kvm-common qemu-kvm-core seabios-bin seavgabios-bin virtiofsd"
         ;;
 
     s390x)
@@ -107,7 +112,7 @@ install_kata() {
 	# Process each package
 	for package in $PACKAGES; do
 		# Find the RPM file
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		if [[ -z "$rpm_path" ]]; then
 			echo "No RPM found for $package"
 			continue
@@ -149,7 +154,7 @@ install_kata() {
 		if [[ "${n_kata_tracked:-0}" -eq 0 ]]; then
 			echo "Packages live but absent from rpm-ostree deployments; re-staging all packages"
 			for package in $PACKAGES; do
-				rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+				rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 				[[ -n "$rpm_path" ]] && install_rpms+=("$rpm_path")
 			done
 		fi
@@ -235,7 +240,7 @@ install_kata() {
 	# On fresh install these were just extracted above; this catches the
 	# case where a prior run crashed before /etc extraction completed.
 	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		[[ -z "$rpm_path" ]] && continue
 		mapfile -t etc_files < <(rpm -qpl "$rpm_path" | sed -n 's|^/etc/|etc/|p')
 		local repair_files=()
@@ -294,7 +299,7 @@ install_kata() {
 	# gone from the image), fall back to the 50-kata* glob.
 	local crio_dropins=()
 	for package in $PACKAGES; do
-		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+		rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 		[[ -z "$rpm_path" ]] && continue
 		mapfile -t rpm_crio_files < <(rpm -qpl "$rpm_path" | grep '^/etc/crio/')
 		crio_dropins+=("${rpm_crio_files[@]}")
@@ -352,7 +357,7 @@ install_kata() {
 	if ! chroot /host semodule -l 2>/dev/null | grep -q osc_monitor; then
 		echo "SELinux module osc_monitor missing, running scriptlets"
 		for package in $PACKAGES; do
-			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-*.rpm" 2>/dev/null | head -n1)
+			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${package}-[0-9]*.rpm" 2>/dev/null | head -n1)
 			[[ -z "$rpm_path" ]] && continue
 			for phase in postinstall posttrans; do
 				scriptlet="$(extract_scriptlet "$phase" "$rpm_path")"
@@ -466,7 +471,7 @@ uninstall_kata() {
 			done
 
 			# Extract and run the preuninstall scriptlet with $1=0 (package removal)
-			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${pkg}-*.rpm" 2>/dev/null | head -n1)
+			rpm_path=$(find /usr/share/rpm-ostree/extensions/ -maxdepth 1 -type f -name "${pkg}-[0-9]*.rpm" 2>/dev/null | head -n1)
 			if [[ -n "$rpm_path" ]]; then
 				scriptlet="$(extract_scriptlet preuninstall "$rpm_path" 0)"
 				[[ -n "$scriptlet" ]] && chroot /host /bin/sh -c "$scriptlet"
@@ -502,76 +507,213 @@ get_cloud_provider() {
 	echo "${CLOUD_PROVIDER:-}"
 }
 
-# Reads worker version label and extracts the OpenShift version (prefix before '_').
-get_worker_node_version_ibmcloud() {
-	local version
-	local raw_version
+# get_worker_openshift_version reads the OCP version of this worker node.
+# Tries cloud-specific node labels first (where managed control planes may
+# run a different version than the workers), then universal labels, then
+# falls back to the node's own os-release. Returns e.g. "4.22.22".
+get_worker_openshift_version() {
+	local raw_version=""
+	local provider="${CLOUD_PROVIDER:-}"
 
-	if ! raw_version="$(kubectl get "nodes/${NODE_NAME}" \
-		-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}')"; then
-		error "get_worker_node_version_ibmcloud: kubectl failed to read worker-version label on node ${NODE_NAME}"
-		return
-	fi
-
-	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: worker-version label is empty on node ${NODE_NAME}"
-		return
-	fi
-
-	# Extract the part before the first underscore
-	version="${raw_version%%_*}"
-
-	if [[ -z "${version//[[:space:]]/}" ]]; then
-		error "get_worker_node_version_ibmcloud: cannot parse '${raw_version}' as an OpenShift version"
-		return
-	fi
-
-	echo "${version}"
-}
-
-# get_extension_image VERSION
-# Resolves the rhel-coreos-extensions image for a given release VERSION.
-get_extension_image() {
-	[[ -n ${1-} ]] || {
-		error "get_extension_image: usage: get_extension_image VERSION"
-		return
-	}
-
-	local version=$1
-	local image
-
-	if ! image="$(oc adm release info --image-for rhel-coreos-extensions "$version")"; then
-		error "get_extension_image: 'oc adm release info' failed for version: $version"
-		return
-	fi
-
-	if [[ -z "${image//[[:space:]]/}" ]]; then
-		error "get_extension_image: empty image string for version: $version"
-		return
-	fi
-
-	echo "${image}"
-}
-
-# FIXME : This logic should be moved into the Operator
-rpm-extensions() {
-	local provider
-	local extension_image
-
-	provider="$(get_cloud_provider)"
-
+	# 1. Cloud-specific node labels (highest precision)
 	case "${provider}" in
+	aws)
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.rosa\.openshift\.io/version}' 2>/dev/null || true)"
+		;;
+	azure)
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.aro\.openshift\.io/version}' 2>/dev/null || true)"
+		if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+			raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+				-o jsonpath='{.metadata.labels.azure\.openshift\.io/version}' 2>/dev/null || true)"
+		fi
+		;;
 	ibmcloud)
-		local version
-		version="$(get_worker_node_version_ibmcloud)"
-		extension_image="$(get_extension_image $version)"
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.ibm-cloud\.kubernetes\.io/worker-version}' 2>/dev/null || true)"
 		;;
-
-	*)
-		extension_image=$EXTENSION_IMAGE
-		;;
-
 	esac
+
+	# 2. Universal managed-cluster label (ROSA, ARO, OSD on GCP)
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.managed\.openshift\.com/version}' 2>/dev/null || true)"
+	fi
+
+	# 3. Universal OS version label
+	if [[ -z "${raw_version//[[:space:]]/}" ]]; then
+		raw_version="$(kubectl get "nodes/${NODE_NAME}" \
+			-o jsonpath='{.metadata.labels.node\.openshift\.io/os-version}' 2>/dev/null || true)"
+	fi
+
+	# 4. From the node's os-release (only if it carries a full
+	# major.minor.patch — a major.minor value like "5.0" cannot be
+	# resolved to a release payload tag and would produce a confusing
+	# skopeo failure)
+	if [[ -z "${raw_version//[[:space:]]/}" && -f /host/etc/os-release ]]; then
+		local os_version
+		os_version="$(sed -n 's/^OPENSHIFT_VERSION=//p' /host/etc/os-release | tr -d '"' || true)"
+		if [[ "${os_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+			raw_version="$os_version"
+		elif [[ -n "${os_version}" ]]; then
+			echo "get_worker_openshift_version: OPENSHIFT_VERSION='${os_version}' is major.minor only; cannot use it to resolve a release payload" >&2
+		fi
+	fi
+
+	# Strip any suffix (e.g., "4.20.44_openshift" -> "4.20.44")
+	local version="${raw_version%%_*}"
+	if [[ -n "${version//[[:space:]]/}" ]]; then
+		echo "${version}"
+	fi
+}
+
+# resolve_extension_from_payload pulls the release payload for a given
+# OCP version and extracts the extension image matching the given RHEL
+# platform. Uses skopeo (respects registry mirrors and auth), python3
+# for robust JSON parsing. Prints the image reference on success.
+resolve_extension_from_payload() {
+	local version="$1"
+	local platform="$2"
+	local auth_file="${3:-}"
+
+	# Map platform to the extension tag
+	local tag
+	case "${platform}" in
+	el9)  tag="rhel-coreos-extensions" ;;
+	el10) tag="rhel-coreos-10-extensions" ;;
+	*)    echo "resolve_extension_from_payload: unsupported platform '${platform}'" >&2; return 1 ;;
+	esac
+
+	local arch
+	arch=$(chroot /host uname -m)
+	local payload="quay.io/openshift-release-dev/ocp-release:${version}-${arch}"
+
+	local work_dir
+	work_dir="$(mktemp -d)"
+
+	local skopeo_cmd="skopeo copy --remove-signatures"
+	if [[ -n "${auth_file}" && -f "${auth_file}" ]]; then
+		skopeo_cmd+=" --authfile ${auth_file}"
+	fi
+
+	if ! $skopeo_cmd "docker://${payload}" "dir:${work_dir}/rel" >/dev/null 2>&1; then
+		echo "resolve_extension_from_payload: could not pull ${payload}" >&2
+		rm -rf "$work_dir"
+		return 1
+	fi
+
+	# Find the layer containing image-references
+	local ir_file="${work_dir}/image-references.json"
+	local layer
+	for layer in "${work_dir}"/rel/*; do
+		[[ "$layer" == *manifest.json || "$layer" == *version ]] && continue
+		# Use grep without -q and redirect stdout: grep -q exits as soon
+		# as it matches, which under set -o pipefail causes tar to receive
+		# SIGPIPE and the whole pipeline to report failure, skipping the
+		# matching layer. Plain grep reads all of tar's output.
+		if tar -tf "$layer" 2>/dev/null | grep 'release-manifests/image-references' >/dev/null 2>&1; then
+			tar -xOf "$layer" release-manifests/image-references > "$ir_file" 2>/dev/null || true
+			break
+		fi
+	done
+
+	if [[ ! -s "$ir_file" ]]; then
+		echo "resolve_extension_from_payload: no image-references in ${payload}" >&2
+		rm -rf "$work_dir"
+		return 1
+	fi
+
+	# Parse image-references with python3 (robust JSON handling)
+	local image
+	image="$(python3 -c "
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+    for tag in data.get('spec', {}).get('tags', []):
+        if tag.get('name') == sys.argv[2]:
+            frm = tag.get('from', {})
+            if frm.get('kind') == 'DockerImage' and frm.get('name'):
+                print(frm['name'])
+            sys.exit(0)
+except Exception:
+    pass
+" "$ir_file" "$tag" 2>/dev/null || true)"
+
+	rm -rf "$work_dir"
+
+	if [[ -n "$image" ]]; then
+		echo "$image"
+	else
+		echo "resolve_extension_from_payload: tag '${tag}' not found in ${payload}" >&2
+		return 1
+	fi
+}
+
+rpm-extensions() {
+	local extension_image=""
+
+	# Read the node's RHEL platform (el9/el10) from os-release —
+	# PLATFORM_ID is the authoritative indicator of the node's base.
+	local platform_id=""
+	if [[ -f /host/etc/os-release ]]; then
+		platform_id="$(sed -n 's/^PLATFORM_ID=//p' /host/etc/os-release | tr -d '"' || true)"
+	fi
+	local platform="${platform_id#platform:}"
+
+	if [[ -z "$platform" ]]; then
+		echo "ERROR: cannot determine node platform (PLATFORM_ID missing from /host/etc/os-release)" >&2
+		exit 1
+	fi
+
+	# Tier 1: explicit override (debug/fix — set on the controller-manager)
+	local override_var
+	case "$platform" in
+	el9)  override_var="EXTENSION_IMAGE_OVERRIDE" ;;
+	el10) override_var="EXTENSION_IMAGE_EL10_OVERRIDE" ;;
+	*)    echo "ERROR: unsupported node platform '${platform}'" >&2; exit 1 ;;
+	esac
+	if [[ -n "${!override_var:-}" ]]; then
+		echo "Using override ${override_var}: ${!override_var}"
+		extension_image="${!override_var}"
+	fi
+
+	# Tier 2: worker-side resolution from the node's own release payload
+	# (handles version skew, e.g. ROKS where the control plane is owned
+	# by a provider and updated independently of the workers)
+	if [[ -z "$extension_image" ]]; then
+		local version
+		version="$(get_worker_openshift_version)"
+		if [[ -n "$version" ]]; then
+			echo "Resolving extension image for worker ${NODE_NAME} (version ${version}, ${platform})..."
+			extension_image="$(resolve_extension_from_payload "$version" "$platform" "/tmp/regauth/auth.json" || true)"
+			if [[ -n "$extension_image" ]]; then
+				echo "Worker-resolved extension image: ${extension_image}"
+			fi
+		else
+			echo "Worker version not discoverable; skipping worker-side resolution"
+		fi
+	fi
+
+	# Tier 3: operator-provided fallback (resolved from the control
+	# plane's payload — correct when there is no version skew, which
+	# covers ROSA HCP and ARO where the service controls upgrade order)
+	if [[ -z "$extension_image" ]]; then
+		local fallback_var
+		case "$platform" in
+		el9)  fallback_var="EXTENSION_IMAGE" ;;
+		el10) fallback_var="EXTENSION_IMAGE_EL10" ;;
+		esac
+		if [[ -n "${!fallback_var:-}" ]]; then
+			echo "Using operator-provided fallback for ${platform}: ${!fallback_var}"
+			extension_image="${!fallback_var}"
+		fi
+	fi
+
+	if [[ -z "$extension_image" ]]; then
+		echo "ERROR: no extension image available for ${platform} (override unset, worker resolution failed, and no operator fallback)" >&2
+		exit 1
+	fi
 
 	mkdir -p "/usr/share/rpm-ostree/extensions"
 	extract_container_image "$extension_image" "/usr/share/rpm-ostree/extensions" "/usr/share/rpm-ostree" "/tmp/regauth/auth.json"
@@ -593,10 +735,10 @@ main() {
 		exit 1
 	}
 
-	[[ -z "${EXTENSION_IMAGE:-}" ]] && {
-		echo "ERROR: EXTENSION_IMAGE env var must be set."
-		exit 1
-	}
+	# EXTENSION_IMAGE is not required unconditionally: it is an optional
+	# override, and rpm-extensions validates that an image is available
+	# for the node's platform (either from the override or from worker-
+	# side resolution).
 
 	local action="${1:-}"
 
