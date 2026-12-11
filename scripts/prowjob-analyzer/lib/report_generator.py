@@ -375,6 +375,8 @@ def build_report_data(
             'catalog_build_date': metadata.get('catalog_build_date', ''),
             'catalog_build_date_source': metadata.get('catalog_build_date_source', 'unknown'),
             'catalog_timestamp': metadata.get('timestamp', ''),
+            'trustee_catalog_source_image': metadata.get('trustee_catalog_source_image', ''),
+            'trustee_catalog_full_tag': metadata.get('trustee_catalog_full_tag', ''),
             'expected_operator_version': metadata.get('expected_operator_version', ''),
         },
     }
@@ -640,24 +642,22 @@ def generate_human_report(report_data: Dict) -> str:
             report += f"- **Kata RPM**: Using node default (not installed by job)\n"
 
     if metadata.get('catalog_source_image'):
-        catalog = metadata['catalog_source_image']
-        if '@' in catalog:
-            catalog_display = catalog.split('@')[0]
-        else:
-            catalog_display = catalog
-        if len(catalog_display) > 80:
-            catalog_display = "..." + catalog_display[-77:]
-        report += f"- **Catalog Image**: `{catalog_display}`\n"
-        if metadata.get('full_tag'):
-            report += f"- **Catalog Tag**: `{metadata['full_tag']}`\n"
-            if metadata.get('base_version'):
-                report += f"- **Catalog Version**: {metadata['base_version']}\n"
+        report += f"- **Catalog Image**: `{metadata['catalog_source_image']}`\n"
+    if metadata.get('catalog_full_tag'):
+        report += f"- **Catalog Tag**: `{metadata['catalog_full_tag']}`\n"
+        if metadata.get('catalog_version'):
+            report += f"- **Catalog Version**: {metadata['catalog_version']}\n"
+    if metadata.get('catalog_source_image') or metadata.get('catalog_full_tag'):
         # Show catalog_build_date as-is so problem values are visible
         build_date = metadata.get('catalog_build_date', 'unknown')
         build_date_source = metadata.get('catalog_build_date_source', 'unknown')
         report += f"- **Catalog Build Date**: {build_date} ({build_date_source})\n"
     else:
         report += "- **Catalog**: Not set (job may not be an OSC test job)\n"
+    if metadata.get('trustee_catalog_source_image'):
+        report += f"- **Trustee Catalog Image**: `{metadata['trustee_catalog_source_image']}`\n"
+        if metadata.get('trustee_catalog_full_tag'):
+            report += f"- **Trustee Catalog Tag**: `{metadata['trustee_catalog_full_tag']}`\n"
 
     expected_ver = metadata.get('expected_operator_version', '')
     if expected_ver:

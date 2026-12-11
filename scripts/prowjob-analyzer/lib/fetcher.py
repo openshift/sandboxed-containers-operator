@@ -87,6 +87,11 @@ def parse_prow_url(url: str) -> Tuple[str, str, str]:
     )
 
 
+def is_valid_variant(variant: str) -> bool:
+    """Variants are single path components, not paths or URL-encoded paths."""
+    return bool(variant and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', variant))
+
+
 def extract_variant_from_job_name(job_name: str) -> Optional[str]:
     """
     Extract the variant from job name for artifact path construction.
@@ -107,7 +112,11 @@ def extract_variant_from_job_name(job_name: str) -> Optional[str]:
     match = re.search(pattern, job_name)
 
     if match:
-        return match.group(2)
+        variant = match.group(2)
+        if is_valid_variant(variant):
+            return variant
+        logger.warning("Invalid variant in job name: %s", job_name)
+        return None
 
     # Try alternative patterns for other job types
     # Pattern: ...{provider}-ipi-{workload}
@@ -433,10 +442,18 @@ def _artifact_cache_key(base_url: str, artifact_path: str) -> str:
 def _read_local_artifact(artifact_path: str) -> Optional[bytes]:
     if not _local_artifacts_root:
         return None
-    full = os.path.join(_local_artifacts_root, artifact_path.replace('/', os.sep))
-    if not os.path.isfile(full):
+    path = Path(artifact_path)
+    if path.is_absolute() or '..' in path.parts:
         return None
-    with open(full, 'rb') as f:
+    try:
+        root = Path(_local_artifacts_root).resolve()
+        full = (root / path).resolve()
+        full.relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not full.is_file():
+        return None
+    with full.open('rb') as f:
         return f.read()
 
 

@@ -13,6 +13,7 @@ from lib.fetcher import (
     compute_step_elapsed_display,
     compute_step_elapsed_seconds,
     configure_artifact_source,
+    extract_variant_from_job_name,
     fetch_artifact,
     gcs_uri_from_public_storage_https,
     get_step_directories,
@@ -25,6 +26,22 @@ from lib.fetcher import (
     parse_test_step_duration_from_build_log,
     summarize_test_step_build_log,
 )
+
+
+class TestExtractVariant(unittest.TestCase):
+    def test_candidate_variants(self) -> None:
+        for job, variant in (
+            ('periodic-downstream-candidate-aws-ipi-kata', 'aws-ipi-kata'),
+            ('periodic-downstream-candidate422-azure-ipi-coco', 'azure-ipi-coco'),
+        ):
+            with self.subTest(job=job):
+                self.assertEqual(extract_variant_from_job_name(job), variant)
+
+    def test_candidate_rejects_path_traversal(self) -> None:
+        for suffix in ('../../outside', 'aws-ipi-kata/../../outside',
+                       'aws-ipi-kata\\outside', '..', 'aws-ipi-kata%2foutside'):
+            with self.subTest(suffix=suffix):
+                self.assertIsNone(extract_variant_from_job_name('periodic-downstream-candidate-' + suffix))
 
 
 class TestGoDurationToSeconds(unittest.TestCase):
@@ -287,6 +304,24 @@ class TestArtifactCacheAndLocal(unittest.TestCase):
             self.assertIn('openshift-extended-test', steps)
         finally:
             shutil.rmtree(root, ignore_errors=True)
+
+    def test_local_reads_cannot_escape_root(self) -> None:
+        with tempfile.TemporaryDirectory() as parent:
+            root = os.path.join(parent, 'job')
+            os.mkdir(root)
+            with open(os.path.join(root, 'prowjob.json'), 'wb') as f:
+                f.write(b'{}')
+            outside = os.path.join(parent, 'outside.txt')
+            with open(outside, 'wb') as f:
+                f.write(b'secret')
+            os.symlink(outside, os.path.join(root, 'link.txt'))
+            os.symlink(parent, os.path.join(root, 'linked-dir'))
+            configure_artifact_source(root)
+            for path in ('../outside.txt', outside, 'link.txt',
+                         'linked-dir/outside.txt', 'nested/../prowjob.json'):
+                with self.subTest(path=path):
+                    self.assertIsNone(fetch_artifact('http://ignored', path))
+            self.assertEqual(fetch_artifact('http://ignored', 'prowjob.json'), b'{}')
 
     def test_tar_gz_extracts_and_reads(self) -> None:
         root = tempfile.mkdtemp()

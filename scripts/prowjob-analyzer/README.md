@@ -362,6 +362,9 @@ CSV:
 | H | `workload_type` |
 | I | `kata_rpm_version` |
 
+The catalog column is the OSC tag. Trustee catalog fields are available in
+Markdown and JSON; they do not change the existing CSV column layout.
+
 Columns J onward are a fixed **status block** (one `<category>_status`
 column per result category, `SUCCESS`/`FAILURE`/`TEST_BUG`/`not run`/
 `skipped`/`unknown` -- see [Test-code build failures never report
@@ -688,11 +691,23 @@ Output for rehearsal jobs includes the PR context:
 The analyzer is tailored for OSC jobs with special handling for:
 
 - **Workload Types**: Recognizes kata, peerpods, and confidential-containers (coco) workloads
-- **Kata RPM Version**: Extracts RPM version and catalog source/version/build date primarily from the
-  `sandboxed-containers-operator-record-metadata` step's `test-metadata.csv` (written after the catalog's
-  `:latest` tag is resolved and the RPM install step runs), falling back to prowjob.json env vars /
-  per-step build logs for older jobs that predate that step
-- **Catalog Information**: Extracts catalog source image, version, and build date (see above)
+- **Catalog Information**: Reads OSC and Trustee image references from
+  `artifacts/<variant>/sandboxed-containers-operator-pre-resolve-catalog-images/artifacts/catalog-images.txt`.
+  Jobs from before the step was moved use the earlier
+  `sandboxed-containers-operator-resolve-catalog-images` artifact path.
+  This artifact is written before mirroring or installation, so it remains
+  available if a later setup step fails. These references are the selected
+  inputs; a later failure may prevent them from being installed. Markdown shows
+  both images and tags. JSON exposes `catalog_source_image`,
+  `catalog_full_tag`, `trustee_catalog_source_image`, and
+  `trustee_catalog_full_tag`. Empty values denote the existing GA catalog.
+  Missing or malformed artifacts fall back to older sources.
+- **Kata RPM Version and Build Date**: Reads the RPM version and OSC build
+  time from the later `sandboxed-containers-operator-record-metadata` step's
+  `test-metadata.csv`, when available. The CSV's build time is used only if
+  its tag matches the resolved OSC image. Without the early artifact, its
+  OSC tag is also used; older jobs fall back to prowjob.json env vars and
+  per-step build logs.
 - **Test Categorization**: Groups failing tests by OSC-relevant categories (operator lifecycle, workload deployment, peerpods-specific, coco-specific, etc.)
 - **Test Metadata Parsing**: Extracts test case IDs (C#####), authors, and priorities from test names
 - **Step-Level Detection**: Identifies which actual Prow step failed (e.g., `ipi-install-install`, `sandboxed-containers-operator-create-kataconfig`, `openshift-extended-test`)
