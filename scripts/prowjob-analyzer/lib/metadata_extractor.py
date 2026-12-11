@@ -302,6 +302,14 @@ def _parse_tag_version_info(tag: str) -> Dict:
     return info
 
 
+def _image_reference_tag(image: str) -> str:
+    """Return a tag or digest without querying the image registry."""
+    if '@' in image:
+        return image.rsplit('@', 1)[1]
+    name = image.rsplit('/', 1)[-1]
+    return name.rsplit(':', 1)[1] if ':' in name else ''
+
+
 def parse_catalog_tag(catalog_image: str) -> Dict:
     """
     Parse catalog image tag to extract version and timestamp.
@@ -345,12 +353,11 @@ def parse_catalog_tag(catalog_image: str) -> Dict:
         catalog_info['catalog_build_date'] = fetch_build_date_from_quay(catalog_image)
         return catalog_info
 
-    # Check if using tag format (with :)
-    if ':' not in catalog_image:
+    # A registry port is not a tag; the separator must follow the last slash.
+    tag = _image_reference_tag(catalog_image)
+    if not tag:
         return catalog_info
 
-    # Extract tag from image
-    tag = catalog_image.split(':')[-1]
     catalog_info['full_tag'] = tag
     catalog_info.update(_parse_tag_version_info(tag))
     return catalog_info
@@ -386,14 +393,6 @@ def fetch_resolved_catalog_images(base_url: str, variant: str) -> Optional[Dict[
         if images is not None:
             return images
     return None
-
-
-def _image_reference_tag(image: str) -> str:
-    """Return a tag or digest without querying the image registry."""
-    if '@' in image:
-        return image.rsplit('@', 1)[1]
-    name = image.rsplit('/', 1)[-1]
-    return name.rsplit(':', 1)[1] if ':' in name else ''
 
 
 # CSV field values that mean "this wasn't actually captured", written by

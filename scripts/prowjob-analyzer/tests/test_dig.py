@@ -108,6 +108,44 @@ class TestDigCLI(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('artifacts', proc.stderr.lower())
 
+    def test_untagged_catalog_with_registry_port_has_no_reported_tag(self) -> None:
+        dig_py = os.path.join(os.path.dirname(__file__), '..', 'dig.py')
+        with tempfile.TemporaryDirectory() as root:
+            prowjob = {
+                'spec': {'job': 'periodic-ci-openshift-sandboxed-containers-operator-devel-'
+                                'downstream-candidate422-azure-ipi-coco'},
+                'status': {'state': 'failure', 'build_id': '42'},
+            }
+            with open(os.path.join(root, 'prowjob.json'), 'w', encoding='utf-8') as f:
+                json.dump(prowjob, f)
+            artifact_dir = os.path.join(root, 'artifacts', 'azure-ipi-coco',
+                                        'sandboxed-containers-operator-pre-resolve-catalog-images', 'artifacts')
+            os.makedirs(artifact_dir)
+            with open(os.path.join(artifact_dir, 'catalog-images.txt'), 'w', encoding='utf-8') as f:
+                f.write('CATALOG_SOURCE_IMAGE=registry.example:5000/team/osc\n'
+                        'TRUSTEE_CATALOG_SOURCE_IMAGE=\n')
+
+            def run(*args):
+                return subprocess.run(
+                    [sys.executable, dig_py, '--artifacts', root, *args],
+                    capture_output=True, text=True,
+                    cwd=os.path.join(os.path.dirname(__file__), '..'),
+                )
+
+            json_proc = run('--json')
+            self.assertEqual(json_proc.returncode, 1, json_proc.stderr)
+            report = json.loads(json_proc.stdout[json_proc.stdout.index('{'):])
+            self.assertEqual(report['metadata']['catalog_source_image'], 'registry.example:5000/team/osc')
+            self.assertEqual(report['metadata']['catalog_full_tag'], '')
+            csv_proc = run('--csv')
+            self.assertEqual(csv_proc.returncode, 1, csv_proc.stderr)
+            rows = list(csv.reader(io.StringIO(csv_proc.stdout)))
+            self.assertEqual(dict(zip(*rows))['catalog_full_tag'], '')
+            human = run()
+            self.assertEqual(human.returncode, 1, human.stderr)
+            self.assertIn('**Catalog Image**: `registry.example:5000/team/osc`', human.stdout)
+            self.assertNotIn('**Catalog Tag**:', human.stdout)
+
     def test_failed_setup_reports_early_catalog_artifact_without_later_csv(self) -> None:
         dig_py = os.path.join(os.path.dirname(__file__), '..', 'dig.py')
         with tempfile.TemporaryDirectory() as root:

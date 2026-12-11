@@ -81,12 +81,34 @@ class TestParseCatalogTag(unittest.TestCase):
         self.assertEqual(info['timestamp'], '1765791442')
         self.assertTrue(info['catalog_build_date'].endswith('UTC'))
 
+    def test_untagged_image_with_registry_port_has_no_tag(self) -> None:
+        for image in ('registry.example:5000/team/osc', 'registry.example/team/osc', 'osc'):
+            with self.subTest(image=image):
+                info = parse_catalog_tag(image)
+                self.assertEqual(info['full_tag'], '')
+                self.assertEqual(info['base_version'], '')
+                self.assertEqual(info['catalog_build_date'], '')
+
+    def test_explicit_tag_with_registry_port(self) -> None:
+        info = parse_catalog_tag('registry.example:5000/team/osc:1.11.1-1765791442')
+        self.assertEqual(info['full_tag'], '1.11.1-1765791442')
+        self.assertEqual(info['base_version'], '1.11.1')
+        self.assertEqual(info['timestamp'], '1765791442')
+
     @patch('lib.metadata_extractor.fetch_build_date_from_quay')
     def test_digest_image_delegates_to_quay(self, mock_fetch) -> None:
         mock_fetch.return_value = '2026-01-01 00:00:00 UTC'
         info = parse_catalog_tag('quay.io/example/repo@sha256:' + 'a' * 64)
         self.assertEqual(info['base_version'], 'a' * 64)
         self.assertEqual(info['catalog_build_date'], '2026-01-01 00:00:00 UTC')
+
+    @patch('lib.metadata_extractor.fetch_build_date_from_quay', return_value='unknown')
+    def test_digest_with_registry_port_is_preserved(self, mock_fetch) -> None:
+        image = 'registry.example:5000/team/osc@sha256:' + 'a' * 64
+        info = parse_catalog_tag(image)
+        self.assertEqual(info['full_tag'], 'sha256:' + 'a' * 64)
+        self.assertEqual(info['base_version'], 'a' * 64)
+        mock_fetch.assert_called_once_with(image)
 
 
 class TestExtractCatalogFromExtendedLog(unittest.TestCase):
