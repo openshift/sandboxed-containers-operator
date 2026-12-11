@@ -108,6 +108,8 @@ format_pr_row() {
     printf -- '- %s %s/%s (%s)\n' "$link" "$repo" "$branch" "$components"
   else
     case "$reason" in
+      *"RPM lockfile auto-fix pushed"*|*"RPM lockfile fix would be applied"*)
+        reason="🔧 $reason" ;;
       *"build checks failed"*|*"developer verification needed"*|*"merge failed"*|\
       *"failed to apply"*|*"safety check failed"*|*"status check failed"*|\
       *"Failed to query"*|*"Last on-push pipeline did not succeed"*)
