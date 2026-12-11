@@ -122,7 +122,7 @@ In order to control its execution for select PRs, we can also use the labels:
 | `list-prs.sh` | Lists open Konflux PRs from all repositories, classified as `mintmaker`, `nudge`, or `test-fbc`. |
 | `get-pr-status.sh` | Fetches full status for one PR: labels, build check results, pending count, components. |
 | `get-pr-components.sh` | Identifies which components a PR will rebuild by parsing its Konflux check-run names. |
-| `get-nudge-prs.sh` | Finds open nudge PRs that will rebuild a given component, by filtering the nudge snapshot on the components reported by each PR's status checks (ad-hoc helper, not used by the main pipeline). |
+| `get-nudge-prs.sh` | Finds open nudge PRs (including test-fbc PRs, the only ones rebuilding the osc-test-fbc components) that will rebuild a given component, by filtering the nudge snapshot on the components reported by each PR's status checks (ad-hoc helper, not used by the main pipeline). |
 | `check-pipeline-status.sh` | Queries Tekton (`tkn`) for the latest on-push or on-pull-request pipeline run for a component. |
 | `check-merge-safety.sh` | Combines pipeline status (no running on-push) and GitHub check history (last on-push succeeded) to produce a `safe_to_merge` verdict. |
 

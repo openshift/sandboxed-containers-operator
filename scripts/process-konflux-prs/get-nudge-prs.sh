@@ -9,6 +9,9 @@
 # title and included in the output as "source_component".
 # Note: Nudge PR titles mention the SOURCE component (what was rebuilt),
 #       not the TARGET component (what is being updated)
+# Note: the test-fbc PRs (osc-operator-bundle updates) are included in the
+#       search: they carry the konflux-nudge label too, and they are the only
+#       PRs that rebuild the osc-test-fbc components.
 #
 # Limitation: PRs that have not run their build pipeline yet (no ok-to-test
 # label, hence no status checks) have no known target components, so they
@@ -41,8 +44,16 @@ if [[ -z "$COMPONENT" ]]; then
     exit 1
 fi
 
-# Snapshot all open nudge PRs with their status (including target components)
+# Snapshot all open nudge PRs with their status (including target components).
+# Both regular nudge PRs and test-fbc PRs (osc-operator-bundle updates) are
+# needed: the latter are the only PRs that rebuild the osc-test-fbc components,
+# but list-prs.sh classifies them as "test-fbc", so a plain --nudge snapshot
+# would miss them.
 nudge_snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --nudge)
+test_fbc_snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --test-fbc)
+# The two sets are disjoint (classification is exclusive), so a simple
+# concatenation cannot produce duplicates.
+nudge_snapshot=$(echo "$nudge_snapshot" "$test_fbc_snapshot" | jq -s 'add')
 
 # Build a repo short-name -> URL map for jq
 repos_json=$(
