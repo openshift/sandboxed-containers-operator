@@ -265,6 +265,19 @@ var _ = ginkgo.Describe("[sig-kata] Kata", ginkgo.Serial, func() {
 
 		ginkgo.By("Send request via the route")
 		strURL := "http://" + host
+		// The route was created moments ago: the ingress router coalesces HAProxy
+		// reloads (up to 5s) and endpointslices may not have propagated yet, so a
+		// single immediate request can hit the default backend (503). Poll until
+		// the route serves the expected status code.
+		o.Eventually(func() error {
+			_, err := getHttpResponse(strURL, statusCode)
+			if err != nil {
+				Logf("route %v not ready yet: %v", strURL, err)
+			}
+			return err
+		}, 60*time.Second, 2*time.Second).Should(o.Succeed(),
+			fmt.Sprintf("send request via the route %v failed", strURL))
+
 		resp, err := getHttpResponse(strURL, statusCode)
 		o.Expect(err).NotTo(o.HaveOccurred(), fmt.Sprintf("send request via the route %v failed: %v", strURL, err))
 		o.Expect(resp).To(o.ContainSubstring(testPageBody), "Response doesn't match")
@@ -367,6 +380,9 @@ var _ = ginkgo.Describe("[sig-kata] Kata", ginkgo.Serial, func() {
 
 		ginkgo.By("Creating deployment with main container and sidecar")
 		deploy := NewDeploymentDescription(&testrun, "sidecar-test-"+getRandomString(), 1)
+		// The main container runs a log-writer loop instead of the HTTP
+		// workload, so it would never pass the default readiness probe.
+		deploy.readinessProbe = false
 
 		deploy.attributes["volumes"] = []map[string]interface{}{
 			{"name": "shared-logs", "type": "emptyDir"},
