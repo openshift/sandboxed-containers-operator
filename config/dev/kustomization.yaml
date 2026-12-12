@@ -1,0 +1,35 @@
+# Developer overlay: deploy the operator directly from this repository,
+# without OLM or Helm.
+#
+# The base config/default is shared with `make bundle`, so cert-manager
+# resources stay out of it. This overlay adds just enough for a direct
+# deployment: the webhook certificate, CA injection, and POD_NAMESPACE.
+#
+# Requires cert-manager on the cluster (make deploy-cert-manager).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: openshift-sandboxed-containers-operator
+
+resources:
+- ../default
+- certificate.yaml
+
+patches:
+# OLM injects POD_NAMESPACE; a direct deployment must set it explicitly.
+- path: manager_dev_patch.yaml
+# CA injection for the KataConfig validating webhook and its CRD.
+- patch: |-
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingWebhookConfiguration
+    metadata:
+      name: validating-webhook-configuration
+      annotations:
+        cert-manager.io/inject-ca-from: openshift-sandboxed-containers-operator/serving-cert
+- patch: |-
+    apiVersion: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    metadata:
+      name: kataconfigs.kataconfiguration.openshift.io
+      annotations:
+        cert-manager.io/inject-ca-from: openshift-sandboxed-containers-operator/serving-cert
