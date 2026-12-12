@@ -60,13 +60,13 @@ arches:
     name: golang-src
     evr: 1.27.4-1.el9_9
     sourcerpm: golang-1.27.4-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.s390x.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 2819493
-    checksum: sha256:a1c57c110c632093c4bc151db5af33842fc416f6f6e9fafe4344ca9844802993
+    size: 2838493
+    checksum: sha256:6fd39a581195c99134a0cbe807098d299159311fd76e083a8a097e2b19962e66
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
     size: 413986
@@ -340,13 +340,13 @@ arches:
     name: golang-src
     evr: 1.27.4-1.el9_9
     sourcerpm: golang-1.27.4-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.33.1.el9_9.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.35.1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 2828717
-    checksum: sha256:e526c0ab0dee3bb2a2ce66efcab9191121a943e43ea10a4fe0407ba0a7f32ce1
+    size: 2847785
+    checksum: sha256:91f842c4e22b497c0cde433fb5057c07d369370df68a3c4d180abc082612a78c
     name: kernel-headers
-    evr: 5.14.0-741.33.1.el9_9
-    sourcerpm: kernel-5.14.0-741.33.1.el9_9.src.rpm
+    evr: 5.14.0-741.35.1.el9_9
+    sourcerpm: kernel-5.14.0-741.35.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
     size: 66075
