@@ -99,7 +99,7 @@ spec:
             - name: RELATED_IMAGE_PEERPODS_WEBHOOK
               value: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-webhook-rhel9@sha256:56cc0bcf93bdc6b7bd55dc13b4015f1980d7fad87f32b0479f52ed17a04d83b4
             - name: RELATED_IMAGE_PODVM_BUILDER
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:24b54b954b95ae13976de050590b4fc083a9d040820d9eb63c96035f9a1df216
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:817aef7dbc44ffc014b90fdcf1b41322283ac219ea1394c937d7de82b437518b
             - name: RELATED_IMAGE_PODVM_PAYLOAD
               value: registry.redhat.io/openshift-sandboxed-containers/osc-podvm-payload-rhel9@sha256:daa4cacc04a34d588ba19c070ed067af267589727998aee836c24afb67c10ef7
             - name: RELATED_IMAGE_PODVM_OCI
