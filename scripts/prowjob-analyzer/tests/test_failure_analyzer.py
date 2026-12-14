@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from lib.failure_analyzer import (
+    _build_smoke_category,
     _build_suite_category,
     _observed_suite_failures,
     _observed_test_failure,
@@ -621,6 +622,9 @@ class TestPendingPreStepFromBuildLog(unittest.TestCase):
         self.assertEqual(categories['infra']['time'], 'unknown')
         self.assertEqual(categories['infra']['root_cause'],
                          'CI step pod remained pending: pod sandbox creation failed.')
+        self.assertEqual(categories['cluster_install']['status'], 'FAILURE')
+        self.assertEqual(categories['cluster_install']['time'], 'unknown')
+        self.assertEqual(categories['OSC_CI_steps']['status'], 'skipped')
         self.assertEqual(categories['overall']['status'], 'skipped')
         self.assertNotIn('token=secret', str(categories))
 
@@ -675,7 +679,55 @@ def _setup_all_pass(root) -> None:
     for step in _ALL_TESTSUITES_CHAIN:
         _passing_step(root, step)
     _passing_step(root, 'ipi-conf-aws')
+    _passing_step(root, 'sandboxed-containers-operator-install-osc-operator')
     _passing_step(root, 'gather-must-gather')
+
+
+class TestSmokeCategory(unittest.TestCase):
+    def _smoke(self, sanity_exists, sanity_finished, gate_exists, gate_status, durations):
+        steps = ['sandboxed-containers-operator-test-sanity'] if sanity_exists else []
+        classification = {'gate_step_exists': gate_exists, 'gate_status': gate_status}
+        summaries = {'gate': {'elapsed_time': '00:05'}}
+        with patch('lib.failure_analyzer.get_step_directories', return_value=steps), \
+             patch('lib.failure_analyzer.fetch_json_artifact', return_value=sanity_finished), \
+             patch('lib.failure_analyzer.compute_step_elapsed_seconds', side_effect=durations), \
+             patch('lib.failure_analyzer.analyze_steps_failure',
+                   return_value={'detected_patterns': [], 'build_log_text': ''}):
+            return _build_smoke_category('http://x', _VARIANT, {}, classification, summaries)
+
+    def test_missing_gate_does_not_hide_sanity(self):
+        for finished in (None, {'result': 'SUCCESS'}):
+            with self.subTest(finished=finished):
+                cat = self._smoke(True, finished, False, None, [90])
+                self.assertEqual(cat['status'], 'unknown')
+                self.assertEqual(cat['time'], '00:01')
+        cat = self._smoke(False, None, False, None, [])
+        self.assertEqual(cat['status'], 'not run')
+
+    def test_incomplete_sanity_does_not_count_as_success(self):
+        cat = self._smoke(True, None, True, 'SUCCESS', [None, 90])
+        self.assertEqual(cat['status'], 'unknown')
+        self.assertEqual(cat['time'], 'unknown')
+
+    def test_sanity_failure_takes_precedence_without_gate(self):
+        cat = self._smoke(True, {'result': 'FAILURE'}, False, None, [90])
+        self.assertEqual(cat['status'], 'FAILURE')
+        self.assertEqual(cat['time'], '00:01')
+
+    def test_missing_durations_do_not_report_partial_or_zero_time(self):
+        for sanity_secs, gate_secs in ((0, 90), (None, 90), (90, 0), (90, None)):
+            with self.subTest(sanity=sanity_secs, gate=gate_secs):
+                cat = self._smoke(True, {'result': 'SUCCESS'}, True, 'SUCCESS',
+                                  [sanity_secs, gate_secs])
+                self.assertEqual(cat['time'], 'unknown')
+        cat = self._smoke(True, {'result': 'FAILURE'}, False, None, [0])
+        self.assertEqual(cat['time'], 'unknown')
+
+    def test_complete_durations_are_summed_and_gate_only_is_unchanged(self):
+        cat = self._smoke(True, {'result': 'SUCCESS'}, True, 'SUCCESS', [90, 90])
+        self.assertEqual(cat['time'], '00:03')
+        cat = self._smoke(False, None, True, 'SUCCESS', [])
+        self.assertEqual(cat['time'], '00:05')
 
 
 class TestClassifyInfraSteps(unittest.TestCase):
@@ -808,6 +860,82 @@ class TestBuildResultCategoriesEndToEnd(unittest.TestCase):
         summaries = summarize_all_suites(base_url, variant, classification)
         return classification, summaries
 
+    def _categories_for(self, root, status='failure'):
+        _write_text(os.path.join(root, 'prowjob.json'), '{}')
+        configure_artifact_source(root)
+        classification, summaries = self._classify_and_summarize()
+        return build_result_categories(
+            {'state': status}, 'http://x', {'variant': _VARIANT}, status, '01:30',
+            classification, summaries,
+        )
+
+    def test_cluster_failure_skips_osc_ci_steps(self):
+        with tempfile.TemporaryDirectory() as root:
+            _failing_step(root, 'sandboxed-containers-operator-aws-region-override')
+            categories = self._categories_for(root)
+            self.assertEqual(categories['infra']['status'], 'FAILURE')
+            self.assertEqual(categories['cluster_install']['status'], 'FAILURE')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'skipped')
+            self.assertEqual(categories['overall']['status'], 'skipped')
+
+    def test_direct_or_inline_osc_step_failure_preserves_combined_infra(self):
+        with tempfile.TemporaryDirectory() as root:
+            _passing_step(root, 'ipi-install-install')
+            _failing_step(root, 'custom-inline-setup', 'connection refused\n')
+            categories = self._categories_for(root)
+            self.assertEqual(categories['cluster_install']['status'], 'SUCCESS')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'FAILURE')
+            self.assertEqual(categories['OSC_CI_steps']['failed_steps'], 'custom-inline-setup')
+            self.assertEqual(categories['OSC_CI_steps']['primary_pattern'], 'network')
+            self.assertEqual(categories['infra']['failed_steps'], 'custom-inline-setup')
+            self.assertEqual(categories['overall']['status'], 'skipped')
+
+    def test_sanity_failure_is_smoke_not_infra(self):
+        with tempfile.TemporaryDirectory() as root:
+            _passing_step(root, 'ipi-install-install')
+            _passing_step(root, 'custom-setup')
+            _failing_step(root, 'sandboxed-containers-operator-test-sanity', 'timeout\n')
+            categories = self._categories_for(root)
+            self.assertEqual(categories['infra']['status'], 'SUCCESS')
+            self.assertEqual(categories['cluster_install']['status'], 'SUCCESS')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'SUCCESS')
+            self.assertEqual(categories['smoke']['status'], 'FAILURE')
+            self.assertEqual(categories['smoke']['failed_steps'],
+                             'sandboxed-containers-operator-test-sanity')
+            self.assertEqual(categories['overall']['status'], 'FAILURE')
+
+    def test_unfinished_step_is_not_reported_as_pass(self):
+        with tempfile.TemporaryDirectory() as root:
+            _passing_step(root, 'ipi-install-install')
+            _step_dir(root, 'custom-inline-setup')
+            categories = self._categories_for(root, status='pending')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'unknown')
+
+    def test_partial_pre_phase_does_not_claim_both_categories_passed(self):
+        with tempfile.TemporaryDirectory() as root:
+            _passing_step(root, 'ipi-conf-aws')
+            _passing_step(root, 'custom-inline-setup')
+            categories = self._categories_for(root, status='pending')
+            self.assertEqual(categories['cluster_install']['status'], 'unknown')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'unknown')
+
+    def test_test_phase_steps_do_not_enter_pre_categories(self):
+        with tempfile.TemporaryDirectory() as root:
+            _passing_step(root, 'ipi-install-install')
+            _passing_step(root, 'custom-pre')
+            _passing_step(root, 'sandboxed-containers-operator-test-sanity')
+            _passing_step(root, 'custom-test')
+            for step, timestamp in (
+                ('sandboxed-containers-operator-test-sanity', 1200),
+                ('custom-test', 1300),
+            ):
+                _write_json(os.path.join(_step_dir(root, step), 'started.json'), {'timestamp': timestamp})
+                _write_json(os.path.join(_step_dir(root, step), 'finished.json'),
+                            {'timestamp': timestamp + 50, 'result': 'SUCCESS'})
+            categories = self._categories_for(root, status='success')
+            self.assertEqual(categories['OSC_CI_steps']['status'], 'SUCCESS')
+            self.assertEqual(categories['OSC_CI_steps']['time'], '00:01')
+
     def test_all_pass(self) -> None:
         root = tempfile.mkdtemp()
         try:
@@ -822,7 +950,8 @@ class TestBuildResultCategoriesEndToEnd(unittest.TestCase):
 
             self.assertEqual(
                 list(categories.keys()),
-                ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa'],
+                ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa',
+                 'cluster_install', 'OSC_CI_steps'],
             )
             for cat in categories.values():
                 self.assertEqual(cat['status'], 'SUCCESS')
@@ -862,7 +991,8 @@ class TestBuildResultCategoriesEndToEnd(unittest.TestCase):
                 self.assertEqual(categories[key]['root_cause'], '')
             self.assertEqual(
                 list(categories.keys()),
-                ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa'],
+                ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa',
+                 'cluster_install', 'OSC_CI_steps'],
             )
         finally:
             shutil.rmtree(root, ignore_errors=True)
@@ -1196,7 +1326,8 @@ class TestBuildResultCategoriesEndToEnd(unittest.TestCase):
         )
         self.assertEqual(
             list(categories.keys()),
-            ['infra', 'overall', 'smoke'] + [k.replace('-', '_') for k in TESTSUITES_SUITE_STEPS],
+            ['infra', 'overall', 'smoke'] + [k.replace('-', '_') for k in TESTSUITES_SUITE_STEPS]
+            + ['cluster_install', 'OSC_CI_steps'],
         )
 
 
@@ -1214,7 +1345,8 @@ class TestBuildResultCategoriesExtensibility(unittest.TestCase):
 
         self.assertEqual(
             list(categories.keys()),
-            ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa', 'extra_suite'],
+            ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa', 'extra_suite',
+             'cluster_install', 'OSC_CI_steps'],
         )
         self.assertEqual(categories['extra_suite']['status'], 'not run')
 

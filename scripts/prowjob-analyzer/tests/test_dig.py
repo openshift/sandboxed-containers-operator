@@ -100,7 +100,8 @@ class TestDigCLI(unittest.TestCase):
             with open(os.path.join(root, 'prowjob.json'), 'w', encoding='utf-8') as f:
                 json.dump(prowjob, f)
 
-            for name in ('sandboxed-containers-operator-testsuites-gate', step):
+            for name in ('ipi-install-install', 'custom-inline-setup',
+                         'sandboxed-containers-operator-testsuites-gate', step):
                 step_dir = os.path.join(root, 'artifacts', 'aws-ipi-kata', name)
                 os.makedirs(step_dir)
                 failed = name == step
@@ -134,6 +135,8 @@ class TestDigCLI(unittest.TestCase):
             self.assertEqual(json_proc.returncode, 1, json_proc.stderr)
             # dig.py writes a visual separator ahead of non-CSV reports.
             report = json.loads(json_proc.stdout[json_proc.stdout.index('{'):])
+            for key in ('infra', 'cluster_install', 'OSC_CI_steps'):
+                self.assertEqual(report['result_categories'][key]['status'], 'SUCCESS')
             category = report['result_categories']['kata_upstream']
             failed_steps = category['failed_steps']
             self.assertTrue(failed_steps.startswith(step + ' (failed tests: '))
@@ -148,10 +151,20 @@ class TestDigCLI(unittest.TestCase):
             self.assertEqual(csv_proc.returncode, 1, csv_proc.stderr)
             rows = list(csv.reader(io.StringIO(csv_proc.stdout)))
             self.assertEqual(len(rows), 2)
-            self.assertEqual(len(rows[0]), 45)
-            self.assertEqual(len(rows[1]), 45)
+            self.assertEqual(len(rows[0]), 57)
+            self.assertEqual(len(rows[1]), 57)
             record = dict(zip(*rows))
             self.assertEqual(record['kata_upstream_failed_steps'], failed_steps)
+            for key in ('infra', 'cluster_install', 'OSC_CI_steps'):
+                self.assertEqual(record[f'{key}_status'], report['result_categories'][key]['status'])
+
+            human_proc = subprocess.run(
+                [sys.executable, dig_py, '--artifacts', root],
+                capture_output=True, text=True,
+                cwd=os.path.join(os.path.dirname(__file__), '..'),
+            )
+            for key in ('infra', 'cluster_install', 'OSC_CI_steps'):
+                self.assertIn(f'**{key}**: SUCCESS', human_proc.stdout)
 
     def test_caa_failures_in_json_and_csv(self) -> None:
         dig_py = os.path.join(os.path.dirname(__file__), '..', 'dig.py')
@@ -210,8 +223,8 @@ class TestDigCLI(unittest.TestCase):
             self.assertEqual(csv_proc.returncode, 1, csv_proc.stderr)
             rows = list(csv.reader(io.StringIO(csv_proc.stdout)))
             self.assertEqual(len(rows), 2)
-            self.assertEqual(len(rows[0]), 45)
-            self.assertEqual(len(rows[1]), 45)
+            self.assertEqual(len(rows[0]), 57)
+            self.assertEqual(len(rows[1]), 57)
             self.assertEqual(dict(zip(*rows))['caa_failed_steps'], failed_steps)
 
 
