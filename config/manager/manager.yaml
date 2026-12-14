@@ -107,7 +107,7 @@ spec:
             - name: RELATED_IMAGE_PODVM_OCI_S390X
               value: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:96bcc10ff374fbf6074388d251e14bcd3e20abdaf8f61e97d464de17faf4f85f
             - name: RELATED_IMAGE_MUST_GATHER
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:e5efbe2fc3be2357049b834c87d8e3041f507e7a90920357cef45f75fb547e60
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:289a45ff60997032b0e5faa27a9ae602c862bd470ee9571005143340a758ab05
             - name: RELATED_IMAGE_STORAGE_HELPER
               value: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:bbe3ef13b3b59cf6e088204a0a339453c3e7682a3fe6f2fa7ca221fb57cb3fa8
             - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
