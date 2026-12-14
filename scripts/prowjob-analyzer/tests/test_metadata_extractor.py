@@ -9,6 +9,7 @@ older jobs).
 """
 
 import unittest
+import json
 from unittest.mock import patch
 
 from lib.metadata_extractor import (
@@ -17,6 +18,7 @@ from lib.metadata_extractor import (
     extract_catalog_from_extended_log,
     extract_kata_rpm_version,
     extract_metadata,
+    fetch_build_date_from_quay,
     fetch_record_metadata,
     parse_catalog_tag,
     parse_record_metadata_csv,
@@ -85,6 +87,19 @@ class TestParseCatalogTag(unittest.TestCase):
         info = parse_catalog_tag('quay.io/example/repo@sha256:' + 'a' * 64)
         self.assertEqual(info['base_version'], 'a' * 64)
         self.assertEqual(info['catalog_build_date'], '2026-01-01 00:00:00 UTC')
+
+
+class TestQuayBuildDate(unittest.TestCase):
+    @patch('lib.metadata_extractor.urllib.request.urlopen')
+    def test_converts_offset_before_labeling_utc(self, mock_urlopen) -> None:
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            'tags': [{'manifest_digest': 'sha256:abc', 'last_modified': '2026-11-17T01:30:00+02:00'}]
+        }).encode()
+        self.assertEqual(
+            fetch_build_date_from_quay('quay.io/example/repo@sha256:abc'),
+            '2026-11-16 23:30:00 UTC',
+        )
 
 
 class TestExtractCatalogFromExtendedLog(unittest.TestCase):
@@ -249,6 +264,19 @@ class TestExtractMetadataIntegration(unittest.TestCase):
         self.assertEqual(metadata['catalog_build_date_source'], 'record-metadata')
         self.assertEqual(metadata['kata_rpm_version'], 'kata-containers-3.17.0-3.rhaos4.19.el9.x86_64')
         self.assertEqual(metadata['kata_rpm_source'], 'record-metadata')
+
+    @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
+    @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)
+    @patch('lib.metadata_extractor.extract_ocp_version_from_release_artifact', return_value=None)
+    @patch('lib.metadata_extractor.fetch_record_metadata')
+    def test_record_metadata_build_time_converted_to_utc(
+        self, mock_record_metadata, mock_ocp, mock_rpm, mock_channel
+    ) -> None:
+        mock_record_metadata.return_value = {
+            'catalog_tag': 'latest', 'build_time': '2026-11-17T01:30:00+02:00',
+        }
+        metadata = extract_metadata(self._prowjob_data(), 'http://x')
+        self.assertEqual(metadata['catalog_build_date'], '2026-11-16T23:30:00Z')
 
     @patch('lib.metadata_extractor.extract_ocp_channel', return_value=None)
     @patch('lib.metadata_extractor.extract_kata_rpm_version', return_value=None)

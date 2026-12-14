@@ -11,6 +11,7 @@ import logging
 import xml.etree.ElementTree as ET
 from typing import Dict, Optional, List
 from datetime import datetime
+from .timestamps import utc_timestamp
 
 try:
     import yaml
@@ -42,8 +43,8 @@ def parse_prowjob(prowjob_data: Dict) -> Dict:
         'build_id': status.get('build_id', metadata.get('name', 'unknown')),
         'state': status.get('state', 'unknown'),  # success, failure, pending, etc.
         'url': status.get('url', ''),
-        'start_time': status.get('startTime', ''),
-        'completion_time': status.get('completionTime', ''),
+        'start_time': utc_timestamp(status.get('startTime', '')),
+        'completion_time': utc_timestamp(status.get('completionTime', '')),
         'duration_seconds': 0,
         'pod_name': status.get('pod_name', ''),
         'metadata': metadata,  # Include full metadata (contains labels and annotations)

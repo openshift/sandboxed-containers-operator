@@ -14,6 +14,7 @@ import urllib.error
 from datetime import datetime, timezone
 from typing import Dict, Optional
 from .fetcher import fetch_artifact, extract_variant_from_job_name
+from .timestamps import utc_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +216,7 @@ def fetch_build_date_from_quay(catalog_image: str) -> str:
                         dt = parsedate_to_datetime(last_modified)
                     if dt.tzinfo is None:
                         dt = dt.replace(tzinfo=timezone.utc)
-                    return dt.strftime('%Y-%m-%d %H:%M:%S UTC')
+                    return dt.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
                 except (ValueError, TypeError) as e:
                     logger.debug(f"Failed to parse last_modified {last_modified}: {e}")
                     return 'unknown'
@@ -705,7 +706,7 @@ def extract_metadata(prowjob_data: Dict, base_url: str) -> Dict:
                 metadata.update(_parse_tag_version_info(catalog_tag))
                 metadata['catalog_build_date_source'] = 'record-metadata'
                 if build_time not in _RECORD_METADATA_PROBLEM_VALUES:
-                    metadata['catalog_build_date'] = build_time
+                    metadata['catalog_build_date'] = utc_timestamp(build_time)
 
             kata_rpm_version = record_metadata.get('kata_rpm_version', '')
             if kata_rpm_version not in _RECORD_METADATA_PROBLEM_VALUES:

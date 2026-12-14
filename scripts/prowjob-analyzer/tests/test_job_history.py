@@ -59,6 +59,10 @@ class TestParseStarted(unittest.TestCase):
     def test_empty_returns_none(self) -> None:
         self.assertIsNone(_parse_started(''))
 
+    def test_naive_started_is_utc_for_filtering(self) -> None:
+        self.assertEqual(_parse_started('2026-10-15T00:05:15'),
+                         datetime(2026, 10, 15, 0, 5, 15, tzinfo=timezone.utc))
+
     def test_invalid_returns_none(self) -> None:
         self.assertIsNone(_parse_started('not-a-timestamp'))
 
@@ -93,6 +97,10 @@ class TestMatchesFilters(unittest.TestCase):
 
 
 class TestBuildToRecord(unittest.TestCase):
+    def test_started_is_utc(self) -> None:
+        record = build_to_record({'Started': '2026-10-15T01:05:15+02:00'})
+        self.assertEqual(record['started'], '2026-10-14T23:05:15Z')
+
     def test_converts_duration_ns_to_seconds_and_joins_url(self) -> None:
         build = {
             'SpyglassLink': '/view/gs/test-platform-results/logs/job/123',
