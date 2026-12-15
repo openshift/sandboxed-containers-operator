@@ -113,7 +113,7 @@ spec:
             - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
               value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:b16b362953e16f8b0b937bdf182e288cd7d2d3ebebbe8b1dd1fd1aa5b4de4720
             - name: RELATED_IMAGE_COCO_CONSOLE_PLUGIN
-              value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:8149fcbb937ed4844d4891d73af955b7796d1449c596eafb6c6f159f392e558c
+              value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:69cc86e94defe8c17affdc94685261dda560077cd5aa844e70504876c9a24dde
           imagePullPolicy: Always
           resources:
             limits:
