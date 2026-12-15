@@ -14,7 +14,7 @@ metadata:
       ]
     capabilities: Seamless Upgrades
     console.openshift.io/plugins: '["osc-openshift-console-plugin","coco-openshift-console-plugin"]'
-    createdAt: "2026-11-11T13:33:49Z"
+    createdAt: "2026-12-15T14:27:08Z"
     features.operators.openshift.io/cnf: "false"
     features.operators.openshift.io/cni: "false"
     features.operators.openshift.io/csi: "false"
@@ -25,7 +25,7 @@ metadata:
     features.operators.openshift.io/token-auth-aws: "true"
     features.operators.openshift.io/token-auth-azure: "true"
     features.operators.openshift.io/token-auth-gcp: "true"
-    olm.skipRange: '>=1.1.0 <1.14.0'
+    olm.skipRange: '>=1.1.0 <1.14.1'
     operatorframework.io/suggested-namespace: openshift-sandboxed-containers-operator
     operators.openshift.io/valid-subscription: '["OpenShift Container Platform", "OpenShift
       Platform Plus"]'
@@ -37,7 +37,7 @@ metadata:
     operatorframework.io/arch.amd64: supported
     operatorframework.io/arch.s390x: supported
     operatorframework.io/os.linux: supported
-  name: sandboxed-containers-operator.v1.14.0
+  name: sandboxed-containers-operator.v1.14.1
 spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
@@ -662,8 +662,8 @@ spec:
     name: osc-console-plugin
   - image: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:c65f27d0d4cccce9c563ccf337b53071bf46e7de3b3312d175e3bd00fd3f8222
     name: coco-console-plugin
-  replaces: sandboxed-containers-operator.v1.13.1
-  version: 1.14.0
+  replaces: sandboxed-containers-operator.v1.14.0
+  version: 1.14.1
   webhookdefinitions:
   - admissionReviewVersions:
     - v1
