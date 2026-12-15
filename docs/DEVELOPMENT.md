@@ -173,7 +173,7 @@ When adding a new container definition in some pod yaml, make sure to tag the `i
 field with `  ## OSC_VERSION`, e.g.
 
 ```
-image: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9:1.14.0  ## OSC_VERSION
+image: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9:1.14.1  ## OSC_VERSION
 ```
 
 `RELATED_IMAGE_*` entries in the environment of the controller in
