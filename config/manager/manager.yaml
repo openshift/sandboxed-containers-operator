@@ -95,7 +95,7 @@ spec:
             - name: RELATED_IMAGE_KATA_MONITOR
               value: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:dac98b77205248993cb0dc93391a542507380e6777b1b54b843e35cc40538f39
             - name: RELATED_IMAGE_CAA
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:c6e0be5ec5db7915e86656980caaa05cd9522e06ab15a6889f3fa57e272ac7b3
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:334a65f72c37f7c4c71c779f1e0114661cace1d1f543241edaed6fbc0bce1f43
             - name: RELATED_IMAGE_PEERPODS_WEBHOOK
               value: registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-webhook-rhel9@sha256:efaa586db8d7ed918b5e9326f43e8cacb6c7420e977f60582e20117dda5eb3dc
             - name: RELATED_IMAGE_PODVM_BUILDER
