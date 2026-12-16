@@ -73,6 +73,8 @@ type KataConfigOpenShiftReconciler struct {
 
 	TLSProfileSpec  configv1.TLSProfileSpec
 	HonorTLSProfile bool
+
+	VAPSupport VAPSupportState
 }
 
 type customKernelConfig struct {
@@ -1922,6 +1924,8 @@ func (r *KataConfigOpenShiftReconciler) SetupWithManager(mgr ctrl.Manager) error
 		r.Log.Info("MachineConfigPool API unavailable; skipping MCP watch (use DaemonSet deployment mode on HCP)")
 	}
 
+	builder = r.setupManagedVAPWatches(builder)
+
 	return builder.Complete(r)
 }
 
@@ -2564,6 +2568,13 @@ func (r *KataConfigOpenShiftReconciler) postKataInstallation() (*ctrl.Result, er
 
 	// create Pod VM image CRD and runtimeclass for peerpods
 	if r.kataConfig.Spec.EnablePeerPods {
+		// The admission policy must be in place before any peer-pods
+		// operand is deployed.
+		// TODO: propagate reconcile ctx instead of context.TODO()
+		if err := r.ensurePeerPodVAP(context.TODO()); err != nil {
+			return &ctrl.Result{Requeue: true, RequeueAfter: 15 * time.Second}, err
+		}
+
 		res, err := r.enablePeerPods()
 		if res != nil || err != nil {
 			return res, err
