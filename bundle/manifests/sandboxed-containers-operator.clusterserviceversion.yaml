@@ -512,7 +512,7 @@ spec:
                 - configMapRef:
                     name: peer-pods-cm
                     optional: true
-                image: registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:24c01d95fbc8d648edf1f274989436d65b2f44c1f358c9f2a4506d7e8b37adca
+                image: registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:bed783d4c25d155a1248f7a70a1a47f77e98de6ecc3c017ffe678a2d510347af
                 imagePullPolicy: Always
                 name: manager
                 ports:
