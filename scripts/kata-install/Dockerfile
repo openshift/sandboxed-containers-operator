@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi9/skopeo:9.9-1796913976
+FROM registry.access.redhat.com/ubi9/skopeo:9.9-1797341472
 
 ARG ORG_ID
 ARG ACTIVATION_KEY
