@@ -138,6 +138,8 @@ var _ = ginkgo.Describe("[sig-kata] Kata", ginkgo.Serial, func() {
 			ginkgo.Skip("Test not supported with coco")
 		}
 
+		ginkgo.Skip("Test is skipped due to removal of the feature from kata runtime in OSC 1.14.0")
+
 		var (
 			memory             = "1234"
 			cpu                = "2"
