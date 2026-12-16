@@ -270,15 +270,19 @@ func main() {
 
 		setupLog.Info("added labels")
 
-		// Detect the OCP version once; it gates feature registration below
-		// (the console plugin controllers).
+		// Detected once; gates feature registration below.
 		ocpVersion, versionErr := controllers.GetOpenshiftVersion(ctx, tempClient)
 		if versionErr != nil {
-			// A transient API failure here must not crash-loop the operator: the
-			// version is only needed to decide whether to register the console
-			// plugin controllers. Uninstall cleanup is registered unconditionally
-			// below and does not depend on them.
-			setupLog.Error(versionErr, "unable to detect OpenShift version, console plugin controllers will not be registered")
+			setupLog.Error(versionErr, "unable to detect OpenShift version")
+			os.Exit(1)
+		}
+		vapSupport := controllers.VAPSupportUnknown
+		if controllers.IsVAPSupported(ocpVersion) {
+			vapSupport = controllers.VAPSupportYes
+		} else {
+			vapSupport = controllers.VAPSupportNo
+			setupLog.Info("OCP version < 4.17 — the PeerPod admission policy cannot be enforced (ValidatingAdmissionPolicy unavailable)",
+				"detectedVersion", ocpVersion)
 		}
 
 		if err = (&controllers.KataConfigOpenShiftReconciler{
@@ -287,6 +291,7 @@ func main() {
 			Scheme:          mgr.GetScheme(),
 			TLSProfileSpec:  tlsProfileSpec,
 			HonorTLSProfile: honorTLSProfile,
+			VAPSupport:      vapSupport,
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "unable to create KataConfig controller for OpenShift cluster", "controller", "KataConfig")
 			os.Exit(1)
@@ -368,6 +373,17 @@ func main() {
 		for _, cp := range consolePlugins {
 			pluginNames = append(pluginNames, cp.name)
 		}
+
+		// The PeerPod admission policy and its binding are cluster-scoped
+		// objects the operator creates at runtime; OLM cannot delete them.
+		// Runs before the console plugin cleanup: the 10s termination grace
+		// is shorter than the 15s cleanup timeouts, so a stalled first
+		// call starves the second — the security boundary goes first.
+		if err := controllers.CleanupPeerPodVAPOnUninstall(cfg, scheme, os.Getenv("POD_NAMESPACE"),
+			"sandboxed-containers-operator", "controller-manager", setupLog); err != nil {
+			setupLog.Error(err, "failed to clean up the PeerPod admission policy on uninstall")
+		}
+
 		if err := controllers.CleanupConsolePluginsOnUninstall(cfg, scheme, os.Getenv("POD_NAMESPACE"),
 			"sandboxed-containers-operator", "controller-manager", pluginNames, setupLog); err != nil {
 			setupLog.Error(err, "failed to clean up console plugin resources on uninstall")
