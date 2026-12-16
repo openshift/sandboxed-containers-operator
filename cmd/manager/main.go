@@ -270,6 +270,17 @@ func main() {
 
 		setupLog.Info("added labels")
 
+		// Detect the OCP version once; it gates feature registration below
+		// (the console plugin controllers).
+		ocpVersion, versionErr := controllers.GetOpenshiftVersion(ctx, tempClient)
+		if versionErr != nil {
+			// A transient API failure here must not crash-loop the operator: the
+			// version is only needed to decide whether to register the console
+			// plugin controllers. Uninstall cleanup is registered unconditionally
+			// below and does not depend on them.
+			setupLog.Error(versionErr, "unable to detect OpenShift version, console plugin controllers will not be registered")
+		}
+
 		if err = (&controllers.KataConfigOpenShiftReconciler{
 			Client:          mgr.GetClient(),
 			Log:             ctrl.Log.WithName("controllers").WithName("KataConfig"),
@@ -292,14 +303,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		ocpVersion, err := controllers.GetOpenshiftVersion(ctx, tempClient)
-		if err != nil {
-			// A transient API failure here must not crash-loop the operator: the
-			// version is only needed to decide whether to register the console
-			// plugin controllers. Uninstall cleanup is registered unconditionally
-			// below and does not depend on them.
-			setupLog.Error(err, "unable to detect OpenShift version, console plugin controllers will not be registered")
-		} else if controllers.IsConsolePluginSupported(ocpVersion) {
+		if versionErr == nil && controllers.IsConsolePluginSupported(ocpVersion) {
 			setupLog.Info("Detected OCP version for console plugins", "version", ocpVersion)
 			for _, cp := range consolePlugins {
 				if err = (&controllers.ConsolePluginReconciler{
@@ -314,7 +318,7 @@ func main() {
 					os.Exit(1)
 				}
 			}
-		} else {
+		} else if versionErr == nil {
 			setupLog.Info("OCP version < 4.22 — console plugin controllers will not be registered",
 				"detectedVersion", ocpVersion)
 		}
