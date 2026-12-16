@@ -31,8 +31,7 @@ const (
 )
 
 const (
-	rhelCoreOsExtensionsImageName = "rhel-coreos-extensions"
-	cliImageName                  = "cli"
+	cliImageName = "cli"
 
 	relatedImageKataDaemonSetName = "RELATED_IMAGE_KATA_DAEMONSET"
 )
@@ -412,15 +411,16 @@ func (r *KataConfigOpenShiftReconciler) processKataConfigInstallRequestDaemonSet
 }
 
 // daemonSetForKataInstall creates a DaemonSet for installing or uninstalling Kata based on the specified action.
-// It uses two container images: one for the Kata binaries (extensionImageString) and another for kubectl/cli tools (cliImageString).
+// The extension image env vars (EXTENSION_IMAGE / EXTENSION_IMAGE_EL10) are only set when the user provides
+// explicit overrides via the controller-manager; otherwise the install script resolves them on each node.
+// It also uses a container image for kubectl/cli tools (cliImageString).
 // The DaemonSet's Pod contains three containers: one installs the binaries, one modifies the node labels, and one sets the runtime log level.
 func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemonSetAction) (*appsv1.DaemonSet, error) {
-	// This image contains the binaries for kata-containers
-	extensionImageString, err := GetImageForComponent(rhelCoreOsExtensionsImageName, r.Client)
-	if err != nil {
-		r.Log.Error(err, "couldn't get extension image")
-		return nil, err
-	}
+	// Extension images (EL9 and EL10) are only set when the user provides
+	// explicit overrides via controller-manager environment variables. When
+	// unset, the DaemonSet resolves them on each node from the node's own
+	// machine config, falling back to version-based payload resolution.
+	extensionImageString, extensionImageEl10String := getExtensionImageOverrides()
 
 	// This image contains kubectl and makes changing the node labels easier
 	cliImageString, err := GetImageForComponent(cliImageName, r.Client)
@@ -471,6 +471,10 @@ func (r *KataConfigOpenShiftReconciler) daemonSetForKataInstall(action KataDaemo
 		{
 			Name:  "EXTENSION_IMAGE",
 			Value: extensionImageString,
+		},
+		{
+			Name:  "EXTENSION_IMAGE_EL10",
+			Value: extensionImageEl10String,
 		},
 		{
 			Name:  "CLI_IMAGE",
