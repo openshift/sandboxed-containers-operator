@@ -103,7 +103,7 @@ spec:
             - name: RELATED_IMAGE_PODVM_PAYLOAD
               value: registry.redhat.io/openshift-sandboxed-containers/osc-podvm-payload-rhel9@sha256:6f768d1824bd9b0800ae3583a3ab980ef3fc6ddc1c9144183c75be04826ff0f1
             - name: RELATED_IMAGE_PODVM_OCI
-              value: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image@sha256:90304096c50bd0d311b811cb38ee2d4084b20860f0cf2d1b02d620cf3aae1352
+              value: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image@sha256:7a6d9a24923bb2e90410a4cefac74802821d645635b2964385905fc013cdb9d5
             - name: RELATED_IMAGE_PODVM_OCI_S390X
               value: registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:5fe4c7080ed5a76e2de86edd1755fd40766a7047b98f4a0cd718665240e60d6f
             - name: RELATED_IMAGE_MUST_GATHER
