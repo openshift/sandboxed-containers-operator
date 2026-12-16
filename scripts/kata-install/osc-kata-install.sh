@@ -123,12 +123,61 @@ extract_scriptlet() {
         awk '/^'$phase' scriptlet \(using .*\):/{found=1;next} /^[a-z]+ (scriptlet \(using .*\):|program:)/{found=0} found { gsub("\\$1","'"$arg_value"'"); print }'
 }
 
+# get_tracked_request_set
+# Prints the request set of the deployment a new transaction would modify
+# (the staged deployment when one exists, else the booted one): repo
+# packages as plain names, locally layered RPMs as full NEVRA strings.
+# The deployment selection mirrors record_installed_rpms and
+# uninstall_kata below.
+get_tracked_request_set() {
+	chroot /host bash -c '
+		set -o pipefail
+		rpm-ostree status --json | jq -r "
+		  if any(.deployments[]; .staged)
+		  then [.deployments[] | select(.staged)]
+		  else [.deployments[] | select(.booted)] end
+		  | .[0]
+		  | ((.\"requested-packages\" // []) + (.\"requested-local-packages\" // []))
+		  | .[]"
+	'
+}
+
+# tracked_request_for NAME INSTALLED_NEVRA REQUEST_SET
+# Resolves the --uninstall argument for a package rpm-ostree is tracking,
+# in the exact tracked form: the plain name for repo-requested packages,
+# the full NEVRA for locally-requested ones (rpm-ostree accepts the
+# tracked string as-is; the local form equals the installed NEVRA, which
+# disambiguates names that are prefixes of other package names, e.g.
+# binutils vs binutils-gold). Prints nothing when the package is not in
+# the request set - it was dependency-layered, or is live-only - because
+# --uninstall for it is rejected by rpm-ostree with "not currently
+# requested". Callers install over such packages instead, which upgrades
+# them and promotes them to the requested-local set.
+tracked_request_for() {
+	local name="$1" installed_nevra="$2" request_set="$3"
+
+	if grep -xqF "$name" <<<"$request_set"; then
+		echo "$name"
+		return 0
+	fi
+
+	if grep -xqF "$installed_nevra" <<<"$request_set"; then
+		echo "$installed_nevra"
+		return 0
+	fi
+
+	return 1
+}
+
 install_kata() {
 	# Compares installed and available package versions. If any packages need
 	# installing or upgrading, stages them with rpm-ostree install then applies
 	# live with rpm-ostree apply-live --allow-replacement so changes take effect
 	# immediately without a node reboot. rpm-ostree cannot upgrade local layered
-	# packages in-place, so outdated versions are uninstalled first.
+	# packages in-place, so outdated versions that rpm-ostree is tracking are
+	# uninstalled first; outdated packages outside its request set
+	# (dependency-layered or live-only) are installed over, which upgrades
+	# them and promotes them to the requested-local set.
 
 	# If a prior uninstall_kata staged the removal of kata-containers, rpm -q
 	# below still sees kata as installed (the booted deployment still has it)
@@ -171,6 +220,14 @@ install_kata() {
 	local rpm_files
 	rpm_files="$(get_extension_rpms)"
 
+	# The request set of the deployment the transaction below will modify,
+	# used to decide which outdated packages rpm-ostree can uninstall.
+	local tracked_request_set
+	if ! tracked_request_set="$(get_tracked_request_set)"; then
+		echo "Failed to inspect rpm-ostree deployments" >&2
+		exit 1
+	fi
+
 	# Process each RPM; valid_rpms keeps the paths that passed both
 	# reads so later stages (re-staging) never see a bad path
 	local valid_rpms=()
@@ -194,7 +251,21 @@ install_kata() {
 		if [[ "$installed_version" == "$package-"* ]]; then
 			if [[ "$installed_version" != "$available_version" ]]; then
 				echo "$package is outdated: $installed_version -> $available_version"
-				uninstall_list+=("$package")
+				# Only uninstall packages rpm-ostree is tracking, in the
+				# exact form they are tracked as. --uninstall of anything
+				# else (a dependency-layered package, installed as an
+				# implicit dependency of a previously requested
+				# kata-containers, or a live-only package after apply-live)
+				# fails the whole transaction with "not currently
+				# requested". Installing the local RPM over it instead
+				# upgrades the dependency and promotes it to the
+				# requested-local set in the same transaction, so future
+				# upgrades can uninstall it cleanly.
+				if tracked="$(tracked_request_for "$package" "$installed_version" "$tracked_request_set")"; then
+					uninstall_list+=("$tracked")
+				else
+					echo "$package is not in the rpm-ostree request set; installing over it without uninstall"
+				fi
 				install_rpms+=("$rpm_path")
 			else
 				echo "$package is already up-to-date: $installed_version"
