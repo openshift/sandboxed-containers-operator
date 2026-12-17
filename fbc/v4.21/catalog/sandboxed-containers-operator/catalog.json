@@ -131,6 +131,11 @@
             "name": "sandboxed-containers-operator.v1.14.0",
             "replaces": "sandboxed-containers-operator.v1.13.1",
             "skipRange": ">=1.1.0 <1.14.0"
+        },
+        {
+            "name": "sandboxed-containers-operator.v1.14.1",
+            "replaces": "sandboxed-containers-operator.v1.14.0",
+            "skipRange": ">=1.1.0 <1.14.1"
         }
     ]
 }
@@ -2094,10 +2099,6 @@
     ],
     "relatedImages": [
         {
-            "name": "",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474"
-        },
-        {
             "name": "coco-console-plugin",
             "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:cce3269c7a9ee5d11216fe15b7cac1e84470f9e7faab75e57da19e7828a02c23"
         },
@@ -2134,6 +2135,10 @@
             "image": "registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:46f0406f6a99fe9ff6afc1f6cb3f58015e93f315ac1a57c666078ef71131a6d4"
         },
         {
+            "name": "",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474"
+        },
+        {
             "name": "podvm-builder",
             "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:2e321889a90d0beddabed1727e391ba8bec55b91600d8245de347468eb673723"
         },
@@ -2148,6 +2153,185 @@
         {
             "name": "storage-helper",
             "image": "registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:cc409895e705ecb76aabb86ffdf4252d909c6dc7c4fea33286ee3f280aaf8493"
+        }
+    ]
+}
+{
+    "schema": "olm.bundle",
+    "name": "sandboxed-containers-operator.v1.14.1",
+    "package": "sandboxed-containers-operator",
+    "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190",
+    "properties": [
+        {
+            "type": "olm.gvk",
+            "value": {
+                "group": "confidentialcontainers.org",
+                "kind": "PeerPod",
+                "version": "v1alpha1"
+            }
+        },
+        {
+            "type": "olm.gvk",
+            "value": {
+                "group": "kataconfiguration.openshift.io",
+                "kind": "KataConfig",
+                "version": "v1"
+            }
+        },
+        {
+            "type": "olm.package",
+            "value": {
+                "packageName": "sandboxed-containers-operator",
+                "version": "1.14.1"
+            }
+        },
+        {
+            "type": "olm.csv.metadata",
+            "value": {
+                "annotations": {
+                    "alm-examples": "[\n  {\n    \"apiVersion\": \"kataconfiguration.openshift.io/v1\",\n    \"kind\": \"KataConfig\",\n    \"metadata\": {\n      \"name\": \"example-kataconfig\"\n    }\n  }\n]",
+                    "capabilities": "Seamless Upgrades",
+                    "console.openshift.io/plugins": "[\"osc-openshift-console-plugin\",\"coco-openshift-console-plugin\"]",
+                    "createdAt": "2026-12-15T14:27:08Z",
+                    "features.operators.openshift.io/cnf": "false",
+                    "features.operators.openshift.io/cni": "false",
+                    "features.operators.openshift.io/csi": "false",
+                    "features.operators.openshift.io/disconnected": "true",
+                    "features.operators.openshift.io/fips-compliant": "false",
+                    "features.operators.openshift.io/proxy-aware": "true",
+                    "features.operators.openshift.io/tls-profiles": "true",
+                    "features.operators.openshift.io/token-auth-aws": "true",
+                    "features.operators.openshift.io/token-auth-azure": "true",
+                    "features.operators.openshift.io/token-auth-gcp": "true",
+                    "olm.skipRange": ">=1.1.0 <1.14.1",
+                    "operatorframework.io/suggested-namespace": "openshift-sandboxed-containers-operator",
+                    "operators.openshift.io/valid-subscription": "[\"OpenShift Container Platform\", \"OpenShift Platform Plus\"]",
+                    "operators.operatorframework.io/builder": "operator-sdk-v1.39.1",
+                    "operators.operatorframework.io/internal-objects": "[\"peerpods.confidentialcontainers.org\",\"peerpodconfigs.confidentialcontainers.org\"]",
+                    "operators.operatorframework.io/project_layout": "go.kubebuilder.io/v4",
+                    "repository": "https://github.com/openshift/sandboxed-containers-operator"
+                },
+                "apiServiceDefinitions": {},
+                "crdDescriptions": {
+                    "owned": [
+                        {
+                            "name": "kataconfigs.kataconfiguration.openshift.io",
+                            "version": "v1",
+                            "kind": "KataConfig",
+                            "description": "The kataconfig CR represent a installation of Kata in a cluster and its current state."
+                        },
+                        {
+                            "name": "peerpods.confidentialcontainers.org",
+                            "version": "v1alpha1",
+                            "kind": "PeerPod"
+                        }
+                    ]
+                },
+                "description": "With OpenShift sandboxed containers, you can run workloads in lightweight\nvirtual machines, each with its own isolated kernel. Based on the Kata\nContainers open source project, OpenShift sandboxed containers provides an\nOpen Container Initiative (OCI) compliant container runtime, adding an\nadditional layer of isolation to your Defense-in-Depth strategy. For more\ninformation, see [OpenShift sandboxed containers](https://catalog.redhat.com/software/operators/detail/5ee0d499fdbe7cddc2c91cf5)\nin the Red Hat Ecosystem Catalog.\n\n# Requirements\nYour cluster must be installed with Red Hat Enterprise Linux CoreOS workers.\n\n# Features and benefits\n- **Isolated developer environments and privileges scoping**\n  If you need elevated privileges such as `CAP_SYS_ADMIN` or `CAP_BPF` for\n  debugging, OpenShift sandboxed containers limits the impact to a separate\n  dedicated kernel.\n\n- **Legacy containerized workload isolation**\n  If you run legacy containerized workloads that are unpatched or unmaintained,\n  OpenShift sandboxed containers isolates them in a dedicated kernel to reduce\n  risk.\n\n- **Improved isolation for multi-tenancy and resource sharing**\n  If you provide a service to multiple tenants, the service workloads might\n  share the same resources (for example, a worker node). By deploying in a\n  dedicated kernel, the impact that these workloads have on one another is\n  greatly reduced.\n\n- **Additional isolation with native Kubernetes user experience**\n  OpenShift sandboxed containers is used as a compliant OCI runtime.\n  Therefore, many operational patterns used with normal containers are still\n  preserved, such as image scanning, GitOps, and Imagestreams.\n\n# How to install\n  Review the Operator details and click **Install**.\n\n  On the Install Operator page:\n\n  1. Select `stable` from the list of available **Update Channel** options.\n  This ensures that you install the latest version of OpenShift sandboxed containers\n  that is compatible with your OpenShift Container Platform version.\n\n  1. For **Installed Namespace**, ensure that the Operator recommended namespace\n    option is selected. This installs the Operator in the mandatory\n    `openshift-sandboxed-containers-operator` namespace, which is automatically\n    created if it does not exist. Attempting to install the OpenShift\n    sandboxed containers Operator in a namespace other than\n    `openshift-sandboxed-containers-operator` causes the installation to fail.\n\n  1. For **Approval Strategy**, ensure that **Automatic**, which is the default\n    value, is selected. OpenShift sandboxed containers automatically updates\n    when a new z-stream release is available.\n\n  1. Click **Install** to install the Operator.\n\n  After the installation completes, the OpenShift sandboxed containers Operator\n  is available on your cluster. To enable the sandboxed containers runtime,\n  create a `KataConfig` custom resource (CR) by clicking **Create Instance** on\n  the Operator overview page.\n\n# Documentation\nSee the [OpenShift sandboxed containers documentation](https://docs.redhat.com/en/documentation/openshift_sandboxed_containers/latest/).",
+                "displayName": "OpenShift sandboxed containers Operator",
+                "installModes": [
+                    {
+                        "type": "OwnNamespace",
+                        "supported": true
+                    },
+                    {
+                        "type": "SingleNamespace",
+                        "supported": true
+                    },
+                    {
+                        "type": "MultiNamespace",
+                        "supported": false
+                    },
+                    {
+                        "type": "AllNamespaces",
+                        "supported": true
+                    }
+                ],
+                "keywords": [
+                    "sandboxed-containers",
+                    "kata"
+                ],
+                "labels": {
+                    "operatorframework.io/arch.amd64": "supported",
+                    "operatorframework.io/arch.s390x": "supported",
+                    "operatorframework.io/os.linux": "supported"
+                },
+                "links": [
+                    {
+                        "name": "Sandboxed Containers Operator",
+                        "url": "https://www.github.com/openshift/sandboxed-containers-operator"
+                    }
+                ],
+                "maintainers": [
+                    {
+                        "name": "'Red Hat",
+                        "email": "support@redhat.com'"
+                    }
+                ],
+                "maturity": "beta",
+                "minKubeVersion": "1.28.0",
+                "provider": {
+                    "name": "Red Hat"
+                }
+            }
+        }
+    ],
+    "relatedImages": [
+        {
+            "name": "",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190"
+        },
+        {
+            "name": "coco-console-plugin",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:5ba47d0b07dbe7a8fff84d8e1a01d442d5619b61b8aa26e8939e4fcb22cffa11"
+        },
+        {
+            "name": "caa",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-rhel9@sha256:334a65f72c37f7c4c71c779f1e0114661cace1d1f543241edaed6fbc0bce1f43"
+        },
+        {
+            "name": "peerpods-webhook",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-cloud-api-adaptor-webhook-rhel9@sha256:6d842bbb95b6deca72077d40952de3edf2abd6ee8bb1133c92ae4b782484ff20"
+        },
+        {
+            "name": "osc-console-plugin",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:91d4792364b89bb301154adfdbeded9c9b1c5515c042d0cea3debabb3e9bf686"
+        },
+        {
+            "name": "kata-daemonset",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:1ef27b3ba0675b4a70a1952b513274a167ddfe850aa1b301123f1aad2ffb8428"
+        },
+        {
+            "name": "podvm-oci-s390x",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:5fe4c7080ed5a76e2de86edd1755fd40766a7047b98f4a0cd718665240e60d6f"
+        },
+        {
+            "name": "podvm-oci",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image@sha256:7a6d9a24923bb2e90410a4cefac74802821d645635b2964385905fc013cdb9d5"
+        },
+        {
+            "name": "kata-monitor",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:8ebc0b84a931b141a1095967510eb0c921b89c94185a88cf5509d489ffb23044"
+        },
+        {
+            "name": "must-gather",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-must-gather-rhel9@sha256:03a5ab2621e7923a34ff0c04b916ed79c3d61d79dc7cdbafdc774a172a1cc8b9"
+        },
+        {
+            "name": "podvm-builder",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-builder-rhel9@sha256:8dc4b33d3e120bffc8c72708abc74953d24ba4d86e8a34d8a907b8ef5a565930"
+        },
+        {
+            "name": "podvm-payload",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-podvm-payload-rhel9@sha256:6f768d1824bd9b0800ae3583a3ab980ef3fc6ddc1c9144183c75be04826ff0f1"
+        },
+        {
+            "name": "",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:add4d49c747a90f8dc7734f8ef9050899700ed4197848e776e1fadf7cf28f356"
+        },
+        {
+            "name": "storage-helper",
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:6940a7efb317bffcfa343c2e930ca262b13d4204e731ce009b1dc312cbfb3f67"
         }
     ]
 }

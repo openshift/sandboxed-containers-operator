@@ -77,6 +77,9 @@ entries:
       - name: sandboxed-containers-operator.v1.14.0
         replaces: sandboxed-containers-operator.v1.13.1
         skipRange: '>=1.1.0 <1.14.0'
+      - name: sandboxed-containers-operator.v1.14.1
+        replaces: sandboxed-containers-operator.v1.14.0
+        skipRange: '>=1.1.0 <1.14.1'
     name: stable
     package: sandboxed-containers-operator
     schema: olm.channel
@@ -137,6 +140,8 @@ entries:
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:d6d6e5b7696bfe764abfa1ed2d9229597ae1d1c52c19aa015fd325d028684d2e
     schema: olm.bundle
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474
+    schema: olm.bundle
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190
     schema: olm.bundle
   - schema: olm.deprecations
     package: sandboxed-containers-operator
