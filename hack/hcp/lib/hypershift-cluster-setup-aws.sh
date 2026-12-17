@@ -102,32 +102,46 @@ cloud_enable_nested_virt_workaround() {
     fi
 
     log_info "Waiting for worker nodes to become Ready..."
-    local _ready_timeout=600 _elapsed=0
+    local _ready_timeout=600 _elapsed=0 _nodes_ok=false
     while [[ $_elapsed -lt $_ready_timeout ]]; do
-        local _not_ready
-        # || true: a transient oc failure (e.g. kubeconfig not yet written)
-        # must not kill the whole setup via set -e — it used to abort the
-        # hosted-setup epilogue and trigger the destructive failure cleanup.
-        _not_ready=$(KUBECONFIG="${hosted_kc}" oc get nodes -l node-role.kubernetes.io/worker \
-            -o jsonpath='{.items[?(@.status.conditions[?(@.type=="Ready")].status!="True")].metadata.name}' 2>/dev/null || true)
-        [[ -z "$_not_ready" ]] && break
+        # A transient oc failure (e.g. API server restarting after the EC2
+        # restart) must stay nonfatal, but it must not be mistaken for an
+        # empty NotReady list: only a successful query that shows a
+        # nonempty worker set with every worker Ready counts as success.
+        local _nodes
+        if _nodes=$(KUBECONFIG="${hosted_kc}" oc get nodes -l node-role.kubernetes.io/worker \
+                --no-headers --request-timeout=30s 2>/dev/null); then
+            local _all_ready
+            _all_ready=$(awk '$2 != "Ready" { bad = 1 } END { print (NR > 0 && bad != 1) ? "true" : "false" }' <<<"$_nodes")
+            if [[ "$_all_ready" == "true" ]]; then
+                _nodes_ok=true
+                break
+            fi
+        else
+            log_debug "oc get nodes failed — retrying"
+        fi
         sleep 15
         _elapsed=$((_elapsed + 15))
     done
-    if [[ $_elapsed -ge $_ready_timeout ]]; then
-        log_warn "Some worker nodes not Ready after ${_ready_timeout}s — check manually"
+    if [[ "$_nodes_ok" != "true" ]]; then
+        log_warn "Worker nodes not confirmed Ready after ${_ready_timeout}s — check manually"
     else
         log_success "All worker nodes Ready with nested virtualization enabled"
     fi
 }
 
 # Verify /dev/kvm on a worker; run the stop/modify/start workaround if missing.
+# $1 (optional): name of a specific worker to probe — the caller's readiness
+# wait selects the worker, so the probe must target exactly that node instead
+# of whatever 'oc get nodes' lists first.
 cloud_ensure_nested_virt() {
+    local _check_node="${1:-}"
     local region="${HCP_AWS_REGION:-${HCP_LOCATION:-}}"
     local hosted_kc="${HCP_WORK_DIR}/${HCP_HOSTED_CLUSTER_NAME}-kubeconfig"
-    local _check_node
-    _check_node=$(KUBECONFIG="${hosted_kc}" oc get nodes \
-        -l node-role.kubernetes.io/worker -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    if [[ -z "$_check_node" ]]; then
+        _check_node=$(KUBECONFIG="${hosted_kc}" oc get nodes \
+            -l node-role.kubernetes.io/worker -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    fi
     if [[ -z "$_check_node" ]]; then
         # Not fatal: right after hosted setup the workers may not have
         # registered yet (or the hosted kubeconfig is not written yet).
@@ -313,6 +327,10 @@ cloud_management_prereqs() {
 }
 
 HCP_INSTALL_SCOPED_ROLE_NAME=""
+# Whether cloud_assume_scoped_install_role exported assumed-role credentials
+# into the environment (the retry loop must not unset the caller's own
+# env-var credentials when the role was never assumed).
+_HCP_SCOPED_ENV_CREDS=false
 
 # Creates a least-privilege IAM role scoped to openshift-install IPI permissions,
 # assumes it, and exports the temporary credentials. If no permissions file exists
@@ -394,6 +412,11 @@ cloud_assume_scoped_install_role() {
     # credentials expire mid-install with "Probable clock skew" errors.
     local creds_json role_arn="arn:aws:iam::${account_id}:role/${role_name}"
     local _assumed=false _try
+    # Suspend --debug tracing around the STS exchange: xtrace copies the
+    # expanded credential JSON into the CI logs.
+    local _xtrace=false
+    if [[ -o xtrace ]]; then _xtrace=true; fi
+    { set +x; } 2>/dev/null
     for _try in $(seq 1 6); do
         if creds_json=$(aws sts assume-role \
                 --role-arn "$role_arn" \
@@ -423,20 +446,8 @@ cloud_assume_scoped_install_role() {
             # installer explicit env-var credentials — without them the
             # patched installer can fall back to an interactive AWS prompt
             # that blocks unattended runs.  The scoped role was that source;
-            # on the role-chaining path, materialize the caller's own
-            # credentials the same way cloud_hosted_create_setup_role does.
-            local _raw _key _secret _token
-            if _raw=$(aws configure export-credentials --format process 2>/dev/null); then
-                _key=$(echo "$_raw" | jq -r '.AccessKeyId     // empty')
-                _secret=$(echo "$_raw" | jq -r '.SecretAccessKey // empty')
-                _token=$(echo "$_raw" | jq -r '.SessionToken    // empty')
-            else
-                # Older CLI without export-credentials: forward the
-                # ambient env vars if present.
-                _key="${AWS_ACCESS_KEY_ID:-}"
-                _secret="${AWS_SECRET_ACCESS_KEY:-}"
-                _token="${AWS_SESSION_TOKEN:-}"
-            fi
+            # on the role-chaining path, the caller's own credentials must
+            # stay usable for the whole deploy.
             # Live credentials for the whole deploy — no snapshot export.
             # The Dec 8 root-cause analysis showed the snapshot's ~1h TTL
             # expires mid-deploy (the controllers and retry phases then die
@@ -449,24 +460,84 @@ cloud_assume_scoped_install_role() {
             # the VPC reconciliation died). The fix: a credential_process shim
             # profile that delegates to the CLI on every refresh — live for
             # both SDK generations, no snapshot, no expiry, no IMDS.
-            unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-            if ! grep -q '^\[profile hcp-live\]' "$HOME/.aws/config" 2>/dev/null; then
+            # The shim can only refresh PROFILE-BASED credentials: after the
+            # env vars are unset there is no way back to them, so an
+            # environment-only caller keeps its env credentials instead of
+            # switching to a profile it cannot refresh.
+            local _shim_source="${AWS_PROFILE:-}"
+            if [[ "$_shim_source" == "hcp-live" ]]; then
+                # A leftover shim profile from an earlier run — delegating to
+                # itself would be circular; resolve the real source instead.
+                _shim_source=""
+            fi
+            if [[ -z "$_shim_source" ]] && grep -q '^\[profile redhat\]' "$HOME/.aws/config" 2>/dev/null; then
+                _shim_source="redhat"
+            fi
+            if [[ -z "$_shim_source" ]]; then
+                # A shared credentials file is also refreshable through the
+                # standard chain (env → credentials file → IMDS).
+                local _cred_file="${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}"
+                if [[ -f "$_cred_file" ]] && grep -q '^\[' "$_cred_file"; then
+                    _shim_source="default"
+                fi
+            fi
+            _HCP_SCOPED_ENV_CREDS=false
+            if [[ -n "$_shim_source" ]]; then
+                # Capture the caller identity so the profile switch can be
+                # validated: a stale hcp-live entry from an earlier run
+                # against another account must not silently change the
+                # identity OIDC/IAM resources were prepared with.
+                local _caller_arn _shim_arn _cfg_tmp _shim_cp_args=""
+                _caller_arn=$(aws sts get-caller-identity --query Arn --output text 2>/dev/null || true)
+                unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+                # Always rewrite the hcp-live block (the profile is owned by
+                # this script) so it delegates to THIS caller's source.
+                mkdir -p "$HOME/.aws"
+                local _aws_cfg="${HOME}/.aws/config"
+                _cfg_tmp=$(mktemp)
+                if [[ -f "$_aws_cfg" ]]; then
+                    awk '
+                        $0 == "[profile hcp-live]" { skip = 1; next }
+                        skip && /^\[/ { skip = 0 }
+                        !skip { print }
+                    ' "$_aws_cfg" > "${_cfg_tmp}"
+                    cat "${_cfg_tmp}" > "${_aws_cfg}"
+                fi
+                [[ -n "$_shim_source" && "$_shim_source" != "default" ]] && _shim_cp_args=" --profile ${_shim_source}"
                 {
                     echo ""
                     echo "[profile hcp-live]"
-                    echo "credential_process = aws configure export-credentials --profile ${AWS_PROFILE:-redhat} --format process"
+                    echo "credential_process = aws configure export-credentials${_shim_cp_args} --format process"
                     echo "region = us-east-1"
-                } >> "$HOME/.aws/config"
-            fi
-            export AWS_PROFILE=hcp-live
-            if aws sts get-caller-identity >/dev/null 2>&1; then
+                } >> "${_aws_cfg}"
+                rm -f "${_cfg_tmp}"
+                export AWS_PROFILE=hcp-live
+                _shim_arn=$(aws sts get-caller-identity --query Arn --output text 2>/dev/null || true)
+                if [[ -z "$_shim_arn" ]]; then
+                    log_error "Caller credentials are expired or invalid — re-authenticate (aws login) and restart"
+                    exit 1
+                fi
+                if [[ -n "$_caller_arn" && "$_shim_arn" != "$_caller_arn" ]]; then
+                    log_error "Credential shim resolved a different identity than the caller:"
+                    log_error "  caller: ${_caller_arn}"
+                    log_error "  shim:   ${_shim_arn}"
+                    log_error "Refusing to run the install under another account's credentials"
+                    exit 1
+                fi
+                if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
                 log_success "Using live credentials via the hcp-live shim profile (credential_process) — no snapshot export"
-            else
-                log_error "Caller credentials are expired or invalid — re-authenticate (aws login) and restart"
+                return 0
+            fi
+            # No refreshable profile: keep the ambient env-var credentials
+            # and handle their lifetime explicitly rather than switching to
+            # a profile that cannot refresh them.
+            if [[ -z "${AWS_ACCESS_KEY_ID:-}" ]]; then
+                log_error "No refreshable AWS profile and no environment credentials — re-authenticate (aws login) and restart"
                 exit 1
             fi
-            unset _raw _key _secret _token 2>/dev/null || true
-            return 0
+            if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
+            log_warn "Environment-only AWS credentials (no profile to refresh) — using them directly"
+            log_warn "Role-chained sessions are capped at 1h: re-authenticate with 'aws login' for long installs"
             return 0
         else
             log_error "Failed to assume scoped install role: ${creds_json}"
@@ -476,13 +547,14 @@ cloud_assume_scoped_install_role() {
         fi
     fi
 
-    export AWS_ACCESS_KEY_ID
-    export AWS_SECRET_ACCESS_KEY
-    export AWS_SESSION_TOKEN
     AWS_ACCESS_KEY_ID=$(echo "$creds_json" | jq -r .AccessKeyId)
     AWS_SECRET_ACCESS_KEY=$(echo "$creds_json" | jq -r .SecretAccessKey)
     AWS_SESSION_TOKEN=$(echo "$creds_json" | jq -r .SessionToken)
+    export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
     unset creds_json
+    _HCP_SCOPED_ENV_CREDS=true
+    if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
+    unset _xtrace
 
     HCP_INSTALL_SCOPED_ROLE_NAME="$role_name"
     log_success "Assumed scoped install role ${role_name} for OCP ${ocp_ver}"
@@ -797,25 +869,22 @@ EOF
     # specified release image so bootstrap VMs pull from a stable, accessible registry.
     [[ -n "${RELEASE_IMAGE:-}" ]] && export OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE="${RELEASE_IMAGE}"
     log_debug "Starting cluster creation attempt loop"
-    for attempt in 1 2 3; do
-        log_debug "Cluster creation attempt $attempt/3"
-        # Re-assume the scoped install role at the start of each retry.
-        # On attempt 1 the role was already assumed before create manifests;
-        # restore + re-assume only for attempts 2+ (previous credentials expired).
-        if [[ $attempt -gt 1 ]]; then
-            unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-            [[ -n "$_ORIG_PROFILE" ]] && export AWS_PROFILE="$_ORIG_PROFILE"
-            cloud_cleanup_scoped_install_role
-            cloud_assume_scoped_install_role
-        fi
+    # Honor the configured retry budget (--max-retries / MGMT_INSTALL_MAX_RETRIES).
+    local max_retries="${HCP_MAX_RETRIES:-3}"
+    if [[ ! "$max_retries" =~ ^[1-9][0-9]*$ ]]; then
+        log_warn "Invalid HCP_MAX_RETRIES='${max_retries}' — using 3"
+        max_retries=3
+    fi
+    for (( attempt=1; attempt<=max_retries; attempt++ )); do
+        log_debug "Cluster creation attempt ${attempt}/${max_retries}"
         if ${OPENSHIFT_INSTALL} create cluster --dir . --log-level=info; then
             log_debug "openshift-install succeeded"
             INSTALL_OK=true
             break
         else
-            log_debug "openshift-install failed on attempt $attempt"
+            log_debug "openshift-install failed on attempt ${attempt}"
         fi
-        if [[ $attempt -lt 3 ]]; then
+        if [[ $attempt -lt $max_retries ]]; then
             # If bootstrap completed but only cleanup failed, the cluster is actually up —
             # use wait-for install-complete instead of restarting from scratch
             if grep -q "Bootstrap etcd member has been removed\|destroy bootstrap" \
@@ -836,24 +905,50 @@ EOF
             fi
             cp install-config.yaml.backup install-config.yaml
             rm -rf auth tls .clusterapi_output metadata.json .openshift_install.log
+            # Refresh the scoped session BEFORE regenerating manifests: the
+            # failed attempt may have died of RequestExpired credentials, and
+            # regenerating manifests with the same expired session fails the
+            # same way.  Unset only the credentials the scoped role actually
+            # exported — on the role-chaining path those env vars are the
+            # caller's own and must survive the retry.
+            if [[ "${_HCP_SCOPED_ENV_CREDS:-}" == "true" ]]; then
+                unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+            fi
+            if [[ -n "$_ORIG_PROFILE" ]]; then
+                export AWS_PROFILE="$_ORIG_PROFILE"
+            else
+                unset AWS_PROFILE
+            fi
+            cloud_cleanup_scoped_install_role
+            cloud_assume_scoped_install_role
             # Log to a file instead of discarding output: this step stalled
             # ~2.5h under CrowdStrike on Dec 1 with no visible sign of life.
+            # A failed regeneration leaves no usable state for the next
+            # attempt — stop instead of running create cluster against
+            # stale manifests.
             log_info "Regenerating manifests (attempt ${attempt}, log: manifests-retry-${attempt}.log)..."
             if ! ${OPENSHIFT_INSTALL} create manifests --dir . --log-level=warn \
                     >"manifests-retry-${attempt}.log" 2>&1; then
-                log_warn "create manifests failed on attempt ${attempt} — see manifests-retry-${attempt}.log"
+                cloud_cleanup_scoped_install_role
+                log_error "create manifests failed on attempt ${attempt} — see $(pwd)/manifests-retry-${attempt}.log"
+                log_error "openshift-install failed (attempt ${attempt}/${max_retries}) — not retrying"
+                exit 1
             fi
             cp ./ccoctl-output/tls/bound-service-account-signing-key.key tls/ 2>/dev/null || true
             cp ./ccoctl-output/manifests/* manifests/ 2>/dev/null || true
-            cloud_cleanup_stale_install_resources "${HCP_MGMT_CLUSTER_NAME}"
-            log_warn "openshift-install failed (attempt $attempt/3), retrying in 60s..."
+            if ! cloud_cleanup_stale_install_resources "${HCP_MGMT_CLUSTER_NAME}"; then
+                cloud_cleanup_scoped_install_role
+                log_error "Cannot confirm cleanup of stale DNS records for ${HCP_MGMT_CLUSTER_NAME} — not retrying (leftover records would fail the install)"
+                exit 1
+            fi
+            log_warn "openshift-install failed (attempt ${attempt}/${max_retries}), retrying in 60s..."
             sleep 60
         fi
     done
 
     if [[ "$INSTALL_OK" != "true" ]]; then
         cloud_cleanup_scoped_install_role
-        log_error "openshift-install failed after 3 attempts"
+        log_error "openshift-install failed after ${max_retries} attempts"
         exit 1
     fi
 
@@ -1004,6 +1099,66 @@ cloud_hosted_cleanup_setup_role() {
     log_info "Cleaned up hypershift setup role: ${role}"
 }
 
+# Ensure the hosted kubeconfig exists so worker probes can run against the
+# hosted cluster.  'hypershift create cluster aws' does NOT write this file —
+# only 'hypershift create kubeconfig' (hosted_validate) does, and that runs
+# after setup returns.  Without it, every readiness poll fails and the
+# /dev/kvm check is silently skipped on a fresh deploy.
+# Uses the same hypershift create kubeconfig call as hosted_validate and
+# retries until the HostedCluster is Available (fresh clusters are not).
+_hosted_ensure_kubeconfig() {
+    local hosted_kc="${HCP_WORK_DIR}/${HCP_HOSTED_CLUSTER_NAME}-kubeconfig"
+    [[ -s "$hosted_kc" ]] && return 0
+    local _hs="${HYPERSHIFT:-${HCP_HYPERSHIFT:-$(command -v hypershift 2>/dev/null)}}"
+    if [[ -z "$_hs" ]]; then
+        log_warn "hypershift CLI not found — cannot generate ${hosted_kc}"
+        return 1
+    fi
+    local _try
+    for _try in $(seq 1 10); do
+        if KUBECONFIG="${HCP_MGMT_KUBECONFIG}" "${_hs}" create kubeconfig \
+                --name "${HCP_HOSTED_CLUSTER_NAME}" --namespace "${HCP_NAMESPACE}" \
+                >"${hosted_kc}" 2>/dev/null && [[ -s "${hosted_kc}" ]]; then
+            log_info "Generated hosted kubeconfig: ${hosted_kc}"
+            return 0
+        fi
+        rm -f "${hosted_kc}"
+        # HostedCluster not Available yet — wait and retry.
+        sleep 30
+    done
+    log_warn "Could not generate hosted kubeconfig — /dev/kvm check may be skipped"
+    return 1
+}
+
+# Wait for a worker whose Ready condition is set and print its name on stdout
+# (nothing on timeout).  Progress messages go to stderr so callers can capture
+# the node name with $(...).
+_hosted_wait_ready_worker() {
+    local hosted_kc="${HCP_WORK_DIR}/${HCP_HOSTED_CLUSTER_NAME}-kubeconfig"
+    if [[ ! -s "$hosted_kc" ]]; then
+        # No kubeconfig — every poll would fail; let the probe report the
+        # skip instead of waiting out the timeout.
+        echo "No hosted kubeconfig at ${hosted_kc} — skipping the Ready-worker wait" >&2
+        return 1
+    fi
+    local _wait=0 _node=""
+    while (( _wait < 900 )); do
+        _node=$(KUBECONFIG="${hosted_kc}" oc get nodes -l node-role.kubernetes.io/worker \
+                --no-headers --request-timeout=30s 2>/dev/null \
+                | awk '$2 == "Ready" { print $1; exit }' || true)
+        if [[ -n "$_node" ]]; then
+            echo "$_node"
+            return 0
+        fi
+        sleep 30
+        _wait=$((_wait + 30))
+        if (( _wait % 150 == 0 )); then
+            echo "Waiting for a Ready worker before the /dev/kvm check ($((_wait / 60))m)..." >&2
+        fi
+    done
+    return 1
+}
+
 cloud_hosted_setup() {
     export KUBECONFIG="${HCP_MGMT_KUBECONFIG}"
     cd "${HCP_WORK_DIR}"
@@ -1011,9 +1166,20 @@ cloud_hosted_setup() {
     if oc get hostedcluster "${HCP_HOSTED_CLUSTER_NAME}" -n "${HCP_NAMESPACE}" \
             >/dev/null 2>&1; then
         log_success "Hosted cluster ${HCP_HOSTED_CLUSTER_NAME} already exists, skipping setup"
-        local hosted_worker_type="${HCP_AWS_HOSTED_WORKER_TYPE:-m5.large}"
+        # Decide on the /dev/kvm check using the instance type of the
+        # EXISTING NodePool, not the default: a fresh create substitutes
+        # m8i.large for m5.large when nested virt is on and no type is
+        # configured, so testing m5.large here would skip the check even
+        # though the running workers need it.
+        local hosted_worker_type
+        hosted_worker_type=$(oc get nodepool -n "${HCP_NAMESPACE}" \
+            -o jsonpath='{.items[?(@.spec.clusterName=="'"${HCP_HOSTED_CLUSTER_NAME}"'")].spec.platform.aws.instanceType}' 2>/dev/null || true)
+        hosted_worker_type="${hosted_worker_type:-${HCP_AWS_HOSTED_WORKER_TYPE:-m5.large}}"
         if [[ "${HCP_NESTED_VIRT:-no}" == "yes" ]] && vm_type_supports_nested "$hosted_worker_type"; then
-            cloud_ensure_nested_virt
+            _hosted_ensure_kubeconfig || true
+            local _ready_node
+            _ready_node=$(_hosted_wait_ready_worker || true)
+            cloud_ensure_nested_virt "${_ready_node}"
         fi
         return 0
     fi
@@ -1206,17 +1372,15 @@ cloud_hosted_setup() {
         # /dev/kvm missing on every node. The NodePool cpuOptions patch only
         # covers machines created after it, so already-provisioned workers
         # still need the stop/modify-instance-cpu-options/start workaround.
-        local hosted_kc
-        hosted_kc="${HCP_WORK_DIR}/${HCP_HOSTED_CLUSTER_NAME}-kubeconfig"
-        local _nv_wait=0
-        until KUBECONFIG="${hosted_kc}" oc get nodes -l node-role.kubernetes.io/worker \
-                --no-headers --request-timeout=30s 2>/dev/null | awk '$2 == "Ready"' | grep -q . \
-            || (( _nv_wait >= 900 )); do
-            sleep 30
-            _nv_wait=$((_nv_wait + 30))
-            (( _nv_wait % 150 == 0 )) && log_info "Waiting for a Ready worker before the /dev/kvm check ($((_nv_wait / 60))m)..."
-        done
-        cloud_ensure_nested_virt
+        # The kubeconfig is NOT written by 'hypershift create cluster aws' —
+        # generate it here (hosted_validate does the same later), otherwise
+        # every poll below fails against a missing file and the check is
+        # skipped. Probe the worker that passed the Ready check, not
+        # whatever 'oc get nodes' happens to list first.
+        _hosted_ensure_kubeconfig || true
+        local _ready_node
+        _ready_node=$(_hosted_wait_ready_worker || true)
+        cloud_ensure_nested_virt "${_ready_node}"
     fi
 
     echo ""
@@ -1305,73 +1469,125 @@ cloud_hosted_teardown() {
 cloud_cleanup_stale_install_resources() {
     local mgmt_name="$1"
     local region="${HCP_AWS_REGION:-${HCP_LOCATION:-}}"
+    # Use the effective AWS base domain for cleanup, exactly like creation:
+    # when HCP_AWS_BASE_DOMAIN differs from HCP_BASE_DOMAIN, a lookup against
+    # the generic domain cleans the wrong zone and leaves the records that
+    # make the next install fail.
+    local base_domain="${HCP_AWS_BASE_DOMAIN:-${HCP_BASE_DOMAIN:-}}"
 
     # Clean up stale Route53 records for this cluster left by a previous failed run
     local zone_id="${HCP_AWS_DNS_ZONE_ID:-}"
-    if [[ -z "$zone_id" && -n "${HCP_BASE_DOMAIN:-}" ]]; then
+    if [[ -z "$zone_id" && -n "$base_domain" ]]; then
         # Zone ID not inherited (cleanup invoked outside the install flow) —
         # resolve it from the base domain the same way the install flow does.
         zone_id=$(aws route53 list-hosted-zones-by-name \
-            --query "HostedZones[?Name=='${HCP_BASE_DOMAIN}.'].Id" \
+            --query "HostedZones[?Name=='${base_domain}.'].Id" \
             --output text 2>/dev/null | cut -d'/' -f3)
-        [[ -n "$zone_id" ]] && log_info "Resolved DNS zone for ${HCP_BASE_DOMAIN}: ${zone_id}"
+        [[ -n "$zone_id" ]] && log_info "Resolved DNS zone for ${base_domain}: ${zone_id}"
     fi
     if [[ -n "$zone_id" ]]; then
         local stale_records
         if ! stale_records=$(aws route53 list-resource-record-sets \
                 --hosted-zone-id "$zone_id" \
-                --query "ResourceRecordSets[?Type!='NS' && Type!='SOA' && contains(Name, '${mgmt_name}.')]" \
+                --query "ResourceRecordSets[?Type!='NS' && Type!='SOA']" \
                 --output json 2>&1); then
-            # A failed listing used to be silently treated as "no stale
-            # records", which let the next install attempt die on the
+            # An unknown listing result must not be treated as "no stale
+            # records": the next install attempt would then die on the
             # installer's "zone already has record sets" check (Dec 1 run).
-            log_warn "Could not list Route53 records in zone ${zone_id}: ${stale_records}"
-            stale_records="[]"
+            log_error "Could not list Route53 records in zone ${zone_id}: ${stale_records}"
+            return 1
         fi
+        if ! echo "$stale_records" | jq -e 'type == "array"' >/dev/null 2>&1; then
+            log_error "Could not parse Route53 record listing for zone ${zone_id}: ${stale_records}"
+            return 1
+        fi
+        # Match the cluster's DNS subtree at a label boundary: a plain
+        # substring match also selects unrelated records such as
+        # api.<other>-<name>.<domain> (cleaning "ci" used to match
+        # api.other-ci.example.com).
+        stale_records=$(jq --arg name "${mgmt_name}" \
+            '[.[] | select(.Name | test("(^|\\.)" + $name + "\\."))]' <<<"$stale_records")
         local record_count
-        record_count=$(echo "$stale_records" | jq 'length' 2>/dev/null || echo 0)
+        record_count=$(jq 'length' <<<"$stale_records")
         if [[ "$record_count" -gt 0 ]]; then
             log_warn "Deleting ${record_count} stale Route53 record(s) for ${mgmt_name}..."
             local delete_batch
-            delete_batch=$(echo "$stale_records" | jq '[.[] | {"Action": "DELETE", "ResourceRecordSet": .}]')
+            delete_batch=$(jq '[.[] | {"Action": "DELETE", "ResourceRecordSet": .}]' <<<"$stale_records")
             if aws route53 change-resource-record-sets \
                 --hosted-zone-id "$zone_id" \
                 --change-batch "{\"Changes\": ${delete_batch}}" >/dev/null 2>&1; then
                 log_success "Stale Route53 records deleted"
             else
-                log_warn "Some Route53 records could not be deleted — may need manual cleanup"
+                log_warn "Some Route53 records could not be deleted — verifying what remains"
             fi
             # Verify: the installer refuses to proceed ("the zone already has
-            # record sets for the domain of the cluster") if anything survives.
+            # record sets for the domain of the cluster") if anything survives,
+            # so the cleanup result must tell the caller whether it is safe
+            # to start another attempt.
             sleep 5
             local remaining
-            remaining=$(aws route53 list-resource-record-sets \
-                --hosted-zone-id "$zone_id" \
-                --query "ResourceRecordSets[?Type!='NS' && Type!='SOA' && contains(Name, '${mgmt_name}.')]" \
-                --output text 2>/dev/null)
-            if [[ -n "$remaining" ]]; then
-                log_warn "Route53 records for ${mgmt_name} still present after cleanup — next attempt may fail"
+            if ! remaining=$(aws route53 list-resource-record-sets \
+                    --hosted-zone-id "$zone_id" \
+                    --query "ResourceRecordSets[?Type!='NS' && Type!='SOA']" \
+                    --output json 2>&1); then
+                log_error "Could not verify Route53 cleanup in zone ${zone_id}: ${remaining}"
+                return 1
             fi
+            if ! echo "$remaining" | jq -e 'type == "array"' >/dev/null 2>&1; then
+                log_error "Could not parse Route53 verification listing for zone ${zone_id}: ${remaining}"
+                return 1
+            fi
+            remaining=$(jq -r --arg name "${mgmt_name}" \
+                '[.[] | select(.Name | test("(^|\\.)" + $name + "\\."))] | .[].Name' <<<"$remaining")
+            if [[ -n "$remaining" ]]; then
+                log_error "Route53 records for ${mgmt_name} still present after cleanup:"
+                echo "$remaining"
+                return 1
+            fi
+            log_info "Verified: no Route53 records left for ${mgmt_name}"
         fi
-    elif [[ -n "${HCP_BASE_DOMAIN:-}" ]]; then
-        log_warn "No Route53 zone found for ${HCP_BASE_DOMAIN} — skipping DNS record cleanup"
+    elif [[ -n "$base_domain" ]]; then
+        log_warn "No Route53 zone found for ${base_domain} — skipping DNS record cleanup"
     fi
 
+    # Stale CloudFormation stacks from a failed install.  Match the name at a
+    # label boundary AND verify installer ownership (the
+    # kubernetes.io/cluster/<infraID>=owned tag, infraID = <name>-<random>)
+    # before deleting: a bare name-prefix match also selects unrelated
+    # eligible stacks such as <mgmt_name>-dev-bootstrap.
     local stale_stacks
     stale_stacks=$(aws cloudformation list-stacks \
         --region "${region}" \
         --stack-status-filter CREATE_FAILED ROLLBACK_COMPLETE DELETE_FAILED UPDATE_ROLLBACK_COMPLETE \
-        --query "StackSummaries[?starts_with(StackName, '${mgmt_name}')].StackName" \
-        --output text 2>/dev/null) || return 0
-
+        --query "StackSummaries[?StackName == '${mgmt_name}' || starts_with(StackName, '${mgmt_name}-')].StackId" \
+        --output json 2>/dev/null) || return 0
+    # One stack id per line: the AWS CLI's --output text joins several names
+    # into a single tab-separated line, which while-read would pass to
+    # --stack-name as one value.  while-read instead of readarray/mapfile
+    # because macOS ships bash 3.2 (see 8119321 for the same fix in the gcp lib).
+    stale_stacks=$(jq -r '.[]?' <<<"$stale_stacks" 2>/dev/null)
     [[ -z "$stale_stacks" ]] && return 0
 
     log_warn "Deleting stale CloudFormation stacks from failed install..."
-    # while-read instead of readarray/mapfile: macOS ships bash 3.2, which
-    # has neither builtin (see 8119321 for the same fix in the gcp lib)
+    local stack stack_tags
     while IFS= read -r stack; do
         [[ -z "$stack" ]] && continue
-        aws cloudformation delete-stack --stack-name "$stack" --region "${region}" 2>/dev/null || true
+        if ! stack_tags=$(aws cloudformation describe-stacks --stack-name "${stack}" \
+                --region "${region}" --query 'Stacks[0].Tags' --output json 2>/dev/null); then
+            log_warn "Cannot verify ownership of stack ${stack} — skipping (delete manually if it belongs to ${mgmt_name})"
+            continue
+        fi
+        # Installer ownership tag: kubernetes.io/cluster/<infraID>=owned with
+        # infraID = <clusterName>-<5 random chars>.  The full-key match must
+        # be exact — a prefix match would also accept another cluster such
+        # as <name>-dev-xyz98.
+        if ! jq -e --arg name "${mgmt_name}" \
+                '[.[]? | select((.Key == ("kubernetes.io/cluster/" + $name)) or (.Key | test("^kubernetes\\.io/cluster/" + $name + "-[a-z0-9]{5}$"))) | select(.Value == "owned")] | length > 0' \
+                <<<"$stack_tags" >/dev/null 2>&1; then
+            log_warn "Stack ${stack} is not tagged as owned by ${mgmt_name} — skipping"
+            continue
+        fi
+        aws cloudformation delete-stack --stack-name "${stack}" --region "${region}" 2>/dev/null || true
         log_debug "Queued CF stack deletion: $stack"
     done <<< "$stale_stacks"
     log_warn "Waiting 60s for stack deletion to begin..."
@@ -1668,6 +1884,11 @@ cloud_setup_peer_pods() {
     # peer-pods-secret: AWS credentials for the cloud-api-adaptor running on worker nodes.
     # Applied BEFORE peer-pods-cm because the operator watches the configmap and
     # triggers a reconcile — the secret must already be correct when that happens.
+    # Suspend --debug tracing around credential handling: xtrace copies the
+    # expanded values into the CI logs.
+    local _xtrace=false
+    if [[ -o xtrace ]]; then _xtrace=true; fi
+    { set +x; } 2>/dev/null
     local access_key="${HCP_PEER_PODS_AWS_ACCESS_KEY_ID:-${AWS_ACCESS_KEY_ID:-}}"
     local secret_key="${HCP_PEER_PODS_AWS_SECRET_ACCESS_KEY:-${AWS_SECRET_ACCESS_KEY:-}}"
     local session_token="${HCP_PEER_PODS_AWS_SESSION_TOKEN:-${AWS_SESSION_TOKEN:-}}"
@@ -1726,18 +1947,32 @@ cloud_setup_peer_pods() {
 
     local _secret_tmp
     _secret_tmp=$(mktemp)
+    # Build the Secret manifest directly instead of `oc create secret
+    # --from-literal`: the literals would put the credentials in the oc
+    # process's argv (visible in ps) and in any accidental trace.
     (
         umask 077
-        local -a secret_args=(
-            --from-literal=AWS_ACCESS_KEY_ID="${access_key}"
-            --from-literal=AWS_SECRET_ACCESS_KEY="${secret_key}"
-        )
-        [[ -n "$session_token" ]] && secret_args+=(--from-literal=AWS_SESSION_TOKEN="${session_token}")
-        oc create secret generic peer-pods-secret \
-            -n "${osc_ns}" "${secret_args[@]}" \
-            --dry-run=client -o yaml > "${_secret_tmp}" 2>/dev/null
+        {
+            echo "apiVersion: v1"
+            echo "kind: Secret"
+            echo "metadata:"
+            echo "  name: peer-pods-secret"
+            echo "  namespace: ${osc_ns}"
+            echo "type: Opaque"
+            echo "stringData:"
+            echo "  AWS_ACCESS_KEY_ID: \"${access_key}\""
+            echo "  AWS_SECRET_ACCESS_KEY: \"${secret_key}\""
+            if [[ -n "$session_token" ]]; then
+                echo "  AWS_SESSION_TOKEN: \"${session_token}\""
+            fi
+        } > "${_secret_tmp}"
     )
-    oc apply -f "${_secret_tmp}"
+    if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
+    if ! oc apply -f "${_secret_tmp}"; then
+        rm -f "${_secret_tmp}"
+        log_error "Failed to apply peer-pods-secret — not applying the configmap against missing credentials"
+        return 1
+    fi
     rm -f "${_secret_tmp}"
     log_success "peer-pods-secret configured"
 
@@ -1807,7 +2042,12 @@ cloud_podvm_upload() {
         }
     fi
 
-    # Set up vmimport IAM role (idempotent — always refresh inline policy to include this bucket)
+    # Set up vmimport IAM role.  The inline policy is an account-wide
+    # singleton other tooling may rely on (e.g. a concurrent import from
+    # another bucket), so MERGE this bucket's grants into the existing
+    # policy instead of replacing it; identical statements are not
+    # duplicated.  The import service requires the role to be named
+    # "vmimport", so a workflow-owned role is not an option here.
     local trust_policy="${tmpdir}/trust-policy.json"
     local role_policy="${tmpdir}/role-policy.json"
     if ! aws iam get-role --role-name vmimport &>/dev/null; then
@@ -1836,7 +2076,27 @@ EOF
             log_info "vmimport role already existed (get-role raced) — refreshing policy"
         fi
     fi
-    cat > "${role_policy}" <<EOF
+    local _existing_policy _merged_policy
+    if _existing_policy=$(aws iam get-role-policy --role-name vmimport --policy-name vmimport \
+            --query Policy.Document --output json 2>/dev/null) \
+            && echo "$_existing_policy" | jq -e 'type == "object"' >/dev/null 2>&1; then
+        # Merge, never replace: a replace would remove grants other
+        # tooling's imports still depend on.  Statements are compared in
+        # canonical form so our own re-runs do not duplicate entries.
+        _merged_policy=$(jq --arg bucket "${bucket}" '
+            def canon: walk(if type == "object" then (to_entries | sort_by(.key) | from_entries) else . end) | tojson;
+            [{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::" + $bucket,"arn:aws:s3:::" + $bucket + "/*"]},
+             {"Effect":"Allow","Action":["ec2:ModifySnapshotAttribute","ec2:CopySnapshot","ec2:RegisterImage","ec2:Describe*"],"Resource":["*"]}] as $new
+            | ((.Statement // []) | if type == "object" then [.] else . end) as $existing
+            | ($existing | map(canon)) as $have
+            | {Version: (.Version // "2012-10-17"),
+               Statement: ($existing + ($new | map(select(canon as $c | ($have | index($c)) == null))))}
+        ' <<<"$_existing_policy" 2>/dev/null || true)
+    fi
+    if [[ -n "${_merged_policy:-}" ]] && echo "$_merged_policy" | jq -e 'type == "object"' >/dev/null 2>&1; then
+        printf '%s\n' "$_merged_policy" > "${role_policy}"
+    else
+        cat > "${role_policy}" <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [
@@ -1853,6 +2113,7 @@ EOF
   ]
 }
 EOF
+    fi
     aws iam put-role-policy --role-name vmimport --policy-name vmimport \
         --policy-document "file://${role_policy}" &>/dev/null || {
         log_error "Failed to set vmimport role policy"
@@ -1871,7 +2132,46 @@ EOF
     # elsewhere).
     local _acct
     _acct=$(aws sts get-caller-identity --query Account --output text 2>/dev/null || true)
-    cat > "${bucket_policy}" <<EOF
+    # Preserve existing statements when adding the import grants: the bucket
+    # may be pre-configured (HCP_PODVM_BUCKET) with unrelated access grants
+    # or explicit denies that a full replace would silently remove.  If the
+    # existing policy cannot be read for any reason other than "there is
+    # none", leave it untouched rather than clobber it.
+    local _existing_bp _bp_err _merged_bp _bp_skip=false
+    _bp_err=$(mktemp)
+    if _existing_bp=$(aws s3api get-bucket-policy --bucket "${bucket}" \
+            ${region:+--region "${region}"} --query Policy --output text 2>"${_bp_err}"); then
+        # Some CLI versions return the policy URL-encoded.
+        if [[ "$_existing_bp" == *%* ]]; then
+            _existing_bp=$(python3 -c 'import sys,urllib.parse; sys.stdout.write(urllib.parse.unquote(sys.stdin.read()))' <<<"$_existing_bp")
+        fi
+        if ! echo "$_existing_bp" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            _existing_bp=""
+        fi
+    elif grep -q "NoSuchBucketPolicy" "${_bp_err}"; then
+        _existing_bp=""
+    else
+        log_warn "Could not read existing policy of ${bucket} — leaving the bucket policy untouched (import relies on the vmimport role policy)"
+        _bp_skip=true
+    fi
+    rm -f "${_bp_err}"
+    if [[ "$_bp_skip" != "true" ]]; then
+        if [[ -z "${_existing_bp:-}" ]]; then
+            _existing_bp='{"Version": "2012-10-17", "Statement": []}'
+        fi
+        _merged_bp=$(jq --arg bucket "${bucket}" --arg acct "${_acct}" '
+            def canon: walk(if type == "object" then (to_entries | sort_by(.key) | from_entries) else . end) | tojson;
+            [{"Effect":"Allow","Principal":{"Service":"vmie.amazonaws.com"},"Action":["s3:GetBucketLocation","s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::" + $bucket,"arn:aws:s3:::" + $bucket + "/*"]},
+             {"Effect":"Allow","Principal":{"AWS":("arn:aws:iam::" + $acct + ":role/vmimport")},"Action":["s3:GetBucketLocation","s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::" + $bucket,"arn:aws:s3:::" + $bucket + "/*"]}] as $new
+            | ((.Statement // []) | if type == "object" then [.] else . end) as $existing
+            | ($existing | map(canon)) as $have
+            | {Version: (.Version // "2012-10-17"),
+               Statement: ($existing + ($new | map(select(canon as $c | ($have | index($c)) == null))))}
+        ' <<<"$_existing_bp" 2>/dev/null || true)
+        if [[ -n "${_merged_bp:-}" ]] && echo "$_merged_bp" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            printf '%s\n' "$_merged_bp" > "${bucket_policy}"
+        else
+            cat > "${bucket_policy}" <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [
@@ -1890,9 +2190,11 @@ EOF
   ]
 }
 EOF
-    aws s3api put-bucket-policy --bucket "${bucket}" \
-        --policy "file://${bucket_policy}" ${region:+--region "${region}"} &>/dev/null || \
-        log_warn "Could not set bucket policy on ${bucket} — import relies on the vmimport role policy only"
+        fi
+        aws s3api put-bucket-policy --bucket "${bucket}" \
+            --policy "file://${bucket_policy}" ${region:+--region "${region}"} &>/dev/null || \
+            log_warn "Could not set bucket policy on ${bucket} — import relies on the vmimport role policy only"
+    fi
 
     # Import as VMDK when possible: importing mkosi RAW images fails with
     # "invalid s3 object: the object doesn't have enough content for the given
@@ -1917,10 +2219,21 @@ EOF
     fi
     image_filename="$(basename "${upload_image}")"
 
-    # Upload image to S3
-    log_info "Uploading ${image_filename} to s3://${bucket}/..."
-    aws s3 cp "${upload_image}" "s3://${bucket}/${image_filename}" \
-        ${region:+--region "${region}"} --no-progress
+    # Unique S3 key per build: a fixed key lets an overlapping build replace
+    # the object mid-import, and a failed upload used to leave a stale object
+    # that the import step silently picked up as if it were current.
+    local _build_id s3_key
+    _build_id="$(date +%Y%m%d%H%M%S)-$$"
+    s3_key="${image_filename%.*}-${_build_id}.${image_filename##*.}"
+
+    # Upload image to S3 — explicit failure check: the caller invokes this
+    # function in an ||-list, where set -e does not stop on a failed cp.
+    log_info "Uploading ${image_filename} to s3://${bucket}/${s3_key}..."
+    if ! aws s3 cp "${upload_image}" "s3://${bucket}/${s3_key}" \
+            ${region:+--region "${region}"} --no-progress; then
+        log_error "Upload to s3://${bucket}/${s3_key} failed"
+        return 1
+    fi
     log_success "Upload complete"
 
     # Import as EC2 snapshot
@@ -1930,7 +2243,7 @@ EOF
 {
   "Description": "Peer pod VM image (${distro}, TEE=${HCP_PODVM_TEE_PLATFORM:-none})",
   "Format": "${import_format}",
-  "UserBucket": { "S3Bucket": "${bucket}", "S3Key": "${image_filename}" }
+  "UserBucket": { "S3Bucket": "${bucket}", "S3Key": "${s3_key}" }
 }
 EOF
     local import_task_id
@@ -1964,7 +2277,10 @@ EOF
             log_error "Snapshot import failed: ${status}"
             return 1
         }
-        (( iteration++ ))
+        # Pre-increment: post-increment evaluates to 0 (failing status) on
+        # the first pass and would exit a standalone 'podvm build' run
+        # under set -e, leaving the import running with no AMI registered.
+        (( ++iteration ))
         sleep 15
     done
 

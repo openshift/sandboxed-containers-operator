@@ -86,7 +86,14 @@ if [[ "${1:-}" == "--load-env" ]] || [[ "${1:-}" == "-e" ]]; then
     : "${HCP_MGMT_CLUSTER_NAME:=${HCP_USER}-mgmt}"
     : "${HCP_HOSTED_CLUSTER_NAME:=${HCP_USER}-hosted}"
     : "${HCP_WORK_DIR:=$HOME/.hcp/${HCP_CLOUD:-azure}/${HCP_PROJECT:-default}}"
-    : "${HCP_MGMT_KUBECONFIG:=${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig}"
+    if [[ -z "${HCP_MGMT_KUBECONFIG:-}" ]]; then
+        HCP_MGMT_KUBECONFIG="${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig"
+        # Track the auto-derivation: load_config/batch re-derive this path
+        # when the config changes management.name, but an explicitly
+        # exported HCP_MGMT_KUBECONFIG must win even when it happens to
+        # equal the derived default.
+        _HCP_MGMT_KC_AUTO="true"
+    fi
     : "${HCP_BASE_DOMAIN:=${HCP_PROJECT:-default}.${HCP_CLOUD:-azure}.sandboxedcontainers.com}"
     : "${HCP_DNS_RESOURCE_GROUP:=${HCP_PROJECT:-default}-dns-rg}"
     : "${HCP_RESOURCE_GROUP:=${HCP_PROJECT:-default}-rg}"
@@ -272,6 +279,7 @@ prow_mode_init() {
     HCP_MGMT_CLUSTER_NAME="${_prow_base}m"
     HCP_HOSTED_CLUSTER_NAME="${_prow_base}h"
     HCP_MGMT_KUBECONFIG="${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig"
+    _HCP_MGMT_KC_AUTO="true"
     : "${HCP_NAMESPACE:=clusters}"
 
     # OSC CI vocabulary: adopt the names the Prow steps already use, so the
@@ -506,11 +514,17 @@ load_config() {
     if [[ -n "$mgmt_name" ]]; then
         # Re-derive the kubeconfig when it was auto-derived from the default
         # cluster name: load-env runs before this config is parsed, so
-        # HCP_MGMT_KUBECONFIG still points at ${HCP_USER}-mgmt. A
-        # user-provided HCP_MGMT_KUBECONFIG is preserved (batch deploy
-        # does the same re-derivation, see its config handling).
-        local _old_kc="${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig"
-        if [[ -z "${HCP_MGMT_KUBECONFIG:-}" || "${HCP_MGMT_KUBECONFIG}" == "$_old_kc" ]]; then
+        # HCP_MGMT_KUBECONFIG still points at ${HCP_USER}-mgmt. An explicitly
+        # exported HCP_MGMT_KUBECONFIG is preserved even when it happens to
+        # equal the derived default — only startup knows which one it was,
+        # which is why _HCP_MGMT_KC_AUTO is recorded there (batch deploy does
+        # the same, see its config handling).
+        if [[ -z "${HCP_MGMT_KUBECONFIG:-}" || "${_HCP_MGMT_KC_AUTO:-}" == "true" ]]; then
+            if [[ -z "${HCP_WORK_DIR:-}" ]]; then
+                log_error "HCP_WORK_DIR is not set and no HCP_MGMT_KUBECONFIG was given"
+                log_error "Export HCP_WORK_DIR (or use --load-env) so the kubeconfig for '${mgmt_name}' can be derived"
+                exit 1
+            fi
             export HCP_MGMT_KUBECONFIG="${HCP_WORK_DIR}/${mgmt_name}/auth/kubeconfig"
         fi
         HCP_MGMT_CLUSTER_NAME="$mgmt_name"
@@ -785,7 +799,6 @@ HCP_NO_TEARDOWN="${HCP_NO_TEARDOWN:-false}"
 OSC_TEST_SUBTEST=""
 OSC_TEST_APP_IMAGE=""
 HCP_OSC_PEER_PODS="${HCP_OSC_PEER_PODS:-yes}"
-HCP_NESTED_VIRT="${HCP_NESTED_VIRT:-no}"
 
 # First pass: extract SCOPE and ACTION (first two non-flag positional args)
 # and collect remaining args for per-scope parsing.
@@ -855,6 +868,13 @@ unset _positionals _remaining _all_args _i _arg
 if [[ "${HCP_PROW_MODE:-false}" == "true" ]]; then
     prow_mode_init
 fi
+
+# Laptop default for nested virt — applied only AFTER prow_mode_init so Prow
+# can map its ENABLE_NESTED_VIRT input first: a plain ":-no" before the Prow
+# defaults used to override ENABLE_NESTED_VIRT=yes and silently disable
+# nested virt in CI. Explicit HCP_NESTED_VIRT values and --nested/--no-nested
+# CLI flags always win (they are pre-set or applied by the parser above).
+HCP_NESTED_VIRT="${HCP_NESTED_VIRT:-no}"
 
 # Normalize common abbreviations before prefix expansion
 [[ "$SCOPE_RAW" == "mgmt" ]] && SCOPE_RAW="management"
@@ -986,7 +1006,11 @@ if [[ "${HCP_NESTED_VIRT}" == "yes" && "${_HCP_PEERPODS_EXPLICIT:-}" != "true" ]
     HCP_OSC_PEER_PODS="no"
 fi
 
-# Enable debug mode if requested
+# Enable debug mode if requested.
+# NOTE: credential-handling regions (STS assume-role, AWS env-var exports,
+# peer-pods secret generation, oc login) suspend tracing with
+# `{ set +x; } 2>/dev/null` and restore it afterwards, so --debug never
+# copies credentials into the CI logs.
 if [[ "$DEBUG" == "true" ]]; then
     set -x
 fi
@@ -1446,9 +1470,13 @@ EOF
 
     local mce_channel="${HCP_MCE_CHANNEL:-}"
     local available_channels
+    # || true: a failed packagemanifest query (catalog unavailable, no
+    # stable- channels) must not abort the direct AWS management path under
+    # set -e — the empty result reaches the channel selection below, which
+    # falls back to deriving the channel from the release version.
     available_channels=$(oc get packagemanifest multicluster-engine -n openshift-marketplace \
         -o jsonpath='{range .status.channels[*]}{.name}{"\n"}{end}' 2>/dev/null \
-        | grep '^stable-' | sort -V)
+        | grep '^stable-' | sort -V || true)
     if [[ -n "$mce_channel" ]]; then
         if [[ -n "$available_channels" ]] && ! echo "$available_channels" | grep -qx "$mce_channel"; then
             log_error "MCE channel ${mce_channel} not found in catalog (available: $(echo $available_channels | tr '\n' ' '))"
@@ -1876,12 +1904,21 @@ cluster_seed_kubeconfig() {
 
     log_info "Logging in to ${api_url} as ${user}..."
     local tmp_kc; tmp_kc=$(mktemp)
-    if ! oc login "${api_url}" --username "${user}" --password "${password}" \
+    # Password via stdin, not --password: the flag puts the secret in the oc
+    # process's argv (visible in ps) and in any accidental trace; oc reads it
+    # from stdin when --password is omitted. Tracing is suspended so the
+    # redirected value cannot leak into CI logs either.
+    local _xtrace=false
+    if [[ -o xtrace ]]; then _xtrace=true; fi
+    { set +x; } 2>/dev/null
+    if ! printf '%s\n' "${password}" | oc login "${api_url}" --username "${user}" \
             --kubeconfig "${tmp_kc}" >/dev/null 2>&1; then
+        if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
         rm -f "${tmp_kc}"
         log_error "oc login failed — check --api-url, --cluster-user, and --cluster-password."
         exit 1
     fi
+    if [[ "$_xtrace" == "true" ]]; then { set -x; } 2>/dev/null; fi
     mkdir -p "${HCP_WORK_DIR}"
     KUBECONFIG="${tmp_kc}" oc config view --minify --flatten > "${hosted_kc}"
     rm -f "${tmp_kc}"
@@ -4203,9 +4240,13 @@ batch_deploy() {
         HCP_MGMT_CLUSTER_NAME="$mgmt_name"
         [[ -n "$mgmt_location" ]] && HCP_LOCATION="$mgmt_location"
         [[ -n "$mgmt_worker_type" ]] && HCP_MGMT_WORKER_TYPE="$mgmt_worker_type"
-        # Re-derive kubeconfig: the env file sets this before the config is parsed,
-        # so HCP_MGMT_CLUSTER_NAME may have changed since it was computed.
-        export HCP_MGMT_KUBECONFIG="${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig"
+        # Re-derive the kubeconfig only when startup auto-derived it (the
+        # env file sets this before the config is parsed, so the cluster name
+        # may have changed since it was computed): an explicitly exported
+        # HCP_MGMT_KUBECONFIG wins even when it equals the derived default.
+        if [[ -z "${HCP_MGMT_KUBECONFIG:-}" || "${_HCP_MGMT_KC_AUTO:-}" == "true" ]]; then
+            export HCP_MGMT_KUBECONFIG="${HCP_WORK_DIR}/${HCP_MGMT_CLUSTER_NAME}/auth/kubeconfig"
+        fi
 
         # Check if management cluster already exists and is accessible
         MGMT_EXISTS=false
@@ -4261,7 +4302,11 @@ batch_deploy() {
                 fi
 
                 # Delete stale cloud resources left by the failed install
-                cloud_cleanup_stale_install_resources "$mgmt_name"
+                cloud_cleanup_stale_install_resources "$mgmt_name" || {
+                    log_error "Cannot confirm cleanup of stale resources for ${mgmt_name}"
+                    log_error "Fix the leftover DNS records/stacks manually, then re-run the deploy"
+                    exit 1
+                }
             fi
 
             echo ""
