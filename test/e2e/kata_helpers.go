@@ -23,6 +23,9 @@ const (
 	opNamespace          = "openshift-sandboxed-containers-operator"
 	testrunConfigmapNs   = "default"
 	testrunConfigmapName = "osc-config"
+
+	// caaDaemonSetName matches caaDsName in the operator's peerpods.go.
+	caaDaemonSetName = "osc-caa-ds"
 )
 
 var (
