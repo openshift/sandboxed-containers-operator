@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi9/skopeo:9.9-1796913976
+FROM registry.access.redhat.com/ubi9/skopeo:9.9-1797446822
 
 RUN mkdir -p /scripts
 
