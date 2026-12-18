@@ -1,0 +1,8 @@
+apiVersion: confidentialcontainers.org/v1alpha1
+kind: PeerPod
+metadata:
+  name: {{.name}}
+  namespace: {{.namespace}}
+spec:
+  cloudProvider: {{or .cloudProvider "aws"}}
+  instanceID: {{.instanceID}}

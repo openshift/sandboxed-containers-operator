@@ -2,6 +2,7 @@ package kata
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -103,8 +104,20 @@ func (c *CLI) Namespace() string {
 }
 
 func (c *CLI) Output() (string, error) {
+	return c.output(context.Background())
+}
+
+// OutputContext runs the oc command bound to ctx: the process is killed as
+// soon as ctx is done, so callers (e.g. poll helpers with their own
+// deadline) do not have to rely on oc's client timeout. Behavior matches
+// Output otherwise.
+func (c *CLI) OutputContext(ctx context.Context) (string, error) {
+	return c.output(ctx)
+}
+
+func (c *CLI) output(ctx context.Context) (string, error) {
 	finalArgs := append(c.globalArgs, c.commandArgs...)
-	cmd := exec.Command(c.execPath, finalArgs...)
+	cmd := exec.CommandContext(ctx, c.execPath, finalArgs...)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
