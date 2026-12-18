@@ -141,7 +141,7 @@ entries:
     schema: olm.bundle
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:93cc8f5939ef4b7d74ddc26a7c1d95d98ca58deb014d7027ee20e31c2c093474
     schema: olm.bundle
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:20b4f93c7890f409bcf6f66dafaa3ee4cdc7d0acdf65ed4ffb88562038a6e8fe
     schema: olm.bundle
   - schema: olm.deprecations
     package: sandboxed-containers-operator

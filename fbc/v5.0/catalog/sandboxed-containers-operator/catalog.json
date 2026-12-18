@@ -2160,7 +2160,7 @@
     "schema": "olm.bundle",
     "name": "sandboxed-containers-operator.v1.14.1",
     "package": "sandboxed-containers-operator",
-    "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190",
+    "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:20b4f93c7890f409bcf6f66dafaa3ee4cdc7d0acdf65ed4ffb88562038a6e8fe",
     "properties": [
         {
             "type": "olm.gvk",
@@ -2279,11 +2279,11 @@
     "relatedImages": [
         {
             "name": "",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:e4ceae221ac8578174b3b3f51397419bd2dbaedc9dfba60e10e8be60dbc9a190"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-operator-bundle@sha256:20b4f93c7890f409bcf6f66dafaa3ee4cdc7d0acdf65ed4ffb88562038a6e8fe"
         },
         {
             "name": "coco-console-plugin",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:5ba47d0b07dbe7a8fff84d8e1a01d442d5619b61b8aa26e8939e4fcb22cffa11"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:5816cf663beef52769ca236aebe9cfd5e5f7b7e4fb7b975266bf19e12b3619ee"
         },
         {
             "name": "caa",
@@ -2295,7 +2295,7 @@
         },
         {
             "name": "osc-console-plugin",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:91d4792364b89bb301154adfdbeded9c9b1c5515c042d0cea3debabb3e9bf686"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:31a8e3dc9d8cf580ea69fde0436ca18ac6a257408f2280d9968fe3cffc2eb8fe"
         },
         {
             "name": "kata-daemonset",
@@ -2303,7 +2303,7 @@
         },
         {
             "name": "podvm-oci-s390x",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:5fe4c7080ed5a76e2de86edd1755fd40766a7047b98f4a0cd718665240e60d6f"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image-s390x-rhel9@sha256:86b6fba51c9b4af8f7e7d3b398a23066e1961cffd895eb7c344de9c13fd19545"
         },
         {
             "name": "podvm-oci",
@@ -2327,7 +2327,7 @@
         },
         {
             "name": "",
-            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:add4d49c747a90f8dc7734f8ef9050899700ed4197848e776e1fadf7cf28f356"
+            "image": "registry.redhat.io/openshift-sandboxed-containers/osc-rhel9-operator@sha256:038020367df456b8f0c213f1b61ec12202f60a2793819d29f01f06dc99df48de"
         },
         {
             "name": "storage-helper",
