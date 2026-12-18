@@ -139,6 +139,7 @@ verify-fmt: ## Verify Go source is gofmt-formatted.
 verify-scripts: ## Run script-based verification checks.
 	hack/verify-deepcopy.sh
 	hack/verify-bundle.sh
+	hack/verify-cache-scope.sh
 
 .PHONY: verify-deps
 verify-deps: ## Verify Go module dependencies are correct.
