@@ -46,6 +46,12 @@ if [[ -n "$replaced" ]]; then
 fi
 
 #
+# Kustomize image tags
+#
+sed -Ei "s/(newTag: v)[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+$/\1${version}/g" \
+    $(git grep -El '(newTag: v)[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+$')
+
+#
 # Labels
 #
 major_minor()
