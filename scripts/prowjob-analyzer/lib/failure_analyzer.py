@@ -32,6 +32,23 @@ from .fetcher import (
 
 logger = logging.getLogger(__name__)
 
+SANITY_STEP = 'sandboxed-containers-operator-test-sanity'
+
+
+def _is_cluster_install_step(step: str) -> bool:
+    """Recognize cluster provisioning steps, including OSC-owned install refs."""
+    return step.startswith((
+        'ipi-', 'aws-provision-', 'azure-provision-', 'aro-provision-',
+        'gcp-provision-', 'ibmcloud-provision-', 'vsphere-provision-',
+        'openshift-cluster-bot-', 'cucushift-installer-',
+        'sandboxed-containers-operator-aws-region-override',
+        'sandboxed-containers-operator-aro-provision',
+        'sandboxed-containers-operator-ipi-',
+        'sandboxed-containers-operator-provision-isolation-',
+        'sandboxed-containers-operator-post-install-isolation-',
+    ))
+
+
 # Common failure patterns
 FAILURE_PATTERNS = {
     'timeout': [
@@ -293,7 +310,7 @@ def classify_infra_steps(base_url: str, variant: str) -> Dict:
     """
     step_dirs = get_step_directories(base_url, variant)
     failed_steps = set(get_failed_steps(base_url, variant))
-    known_steps = set(ALL_TESTSUITES_STEPS)
+    known_steps = set(ALL_TESTSUITES_STEPS) | {SANITY_STEP}
 
     chain_end = None
     if any(step not in known_steps and not is_cleanup_step(step) for step in failed_steps):
@@ -1381,6 +1398,79 @@ def _build_infra_category(base_url: str, variant: str, metadata: Dict, infra_inf
     return cat
 
 
+def _build_pre_categories(
+    base_url: str, variant: str, metadata: Dict, infra_info: Dict, status: str,
+) -> Dict:
+    """Split pre-test steps while retaining the original combined infra result.
+
+    Cluster provisioning has recognizable registry names; other pre-test steps
+    belong to OSC CI, including inline and directly referenced steps. Once a
+    known test step starts, later steps cannot belong to either category.
+    """
+    steps = infra_info.get('infra_steps') or []
+    failed = set(infra_info.get('infra_failed_steps') or [])
+    pending = infra_info.get('pending_pre_step')
+    test_starts = []
+    for step in (SANITY_STEP, TESTSUITES_GATE_STEP):
+        if step in (infra_info.get('step_dirs') or []):
+            started = fetch_json_artifact(base_url, f'artifacts/{variant}/{step}/started.json')
+            ts = _podutils_json_timestamp(started)
+            if ts is not None:
+                test_starts.append(ts)
+    test_start = min(test_starts) if test_starts else None
+
+    grouped: Dict[str, List[str]] = {'cluster_install': [], 'OSC_CI_steps': []}
+    for step in steps:
+        if test_start is not None:
+            started = fetch_json_artifact(base_url, f'artifacts/{variant}/{step}/started.json')
+            ts = _podutils_json_timestamp(started)
+            if ts is not None and ts > test_start:
+                continue
+        key = 'cluster_install' if _is_cluster_install_step(step) else 'OSC_CI_steps'
+        grouped[key].append(step)
+    if pending:
+        key = 'cluster_install' if _is_cluster_install_step(pending['step']) else 'OSC_CI_steps'
+        if pending['step'] not in grouped[key]:
+            grouped[key].append(pending['step'])
+
+    result = {}
+    for key, members in grouped.items():
+        sub_info = {
+            'step_dirs': members,
+            'infra_steps': [step for step in members if step in steps],
+            'infra_failed_steps': [step for step in members if step in failed],
+        }
+        if pending and pending['step'] in members:
+            sub_info['pending_pre_step'] = pending
+        cat = _build_infra_category(base_url, variant, metadata, sub_info)
+        if cat['status'] == 'SUCCESS':
+            # A directory alone does not prove that an in-progress step passed.
+            for step in members:
+                finished = fetch_json_artifact(base_url, f'artifacts/{variant}/{step}/finished.json')
+                if _step_result(finished) != 'SUCCESS':
+                    cat['status'] = 'unknown'
+                    break
+        result[key] = cat
+
+    test_started = any(
+        step in (infra_info.get('step_dirs') or []) for step in (SANITY_STEP, TESTSUITES_GATE_STEP)
+    )
+    cluster_done = any(
+        step in grouped['cluster_install'] for step in (
+            'ipi-install-install', 'sandboxed-containers-operator-aro-provision',
+        )
+    )
+    if result['cluster_install']['status'] == 'SUCCESS' and not (
+        cluster_done or test_started or status == 'success'
+    ):
+        result['cluster_install']['status'] = 'unknown'
+    if result['OSC_CI_steps']['status'] == 'SUCCESS' and not (test_started or status == 'success'):
+        result['OSC_CI_steps']['status'] = 'unknown'
+    if result['cluster_install']['status'] == 'FAILURE' and not grouped['OSC_CI_steps']:
+        result['OSC_CI_steps']['status'] = 'skipped'
+    return result
+
+
 def _build_overall_category(
     prowjob_data: Dict,
     status: str,
@@ -1414,28 +1504,51 @@ def _build_overall_category(
 def _build_smoke_category(
     base_url: str, variant: str, metadata: Dict, classification: Dict, suite_summaries: Dict,
 ) -> Dict:
-    """``smoke``: the ``sandboxed-containers-operator-testsuites-gate`` step."""
+    """``smoke``: test-phase sanity and the testsuites gate."""
     cat = _new_category()
     gate_exists = classification.get('gate_step_exists', False)
+    sanity_exists = (
+        SANITY_STEP in get_step_directories(base_url, variant)
+        if variant and variant != 'unknown' else False
+    )
+    sanity_finished = (
+        fetch_json_artifact(base_url, f'artifacts/{variant}/{SANITY_STEP}/finished.json')
+        if sanity_exists else None
+    )
+    sanity_status = _step_result(sanity_finished)
 
-    if not gate_exists:
+    if not gate_exists and not sanity_exists:
         cat['status'] = 'not run'
         return cat
 
-    cat['status'] = classification.get('gate_status') or ''
+    gate_status = classification.get('gate_status')
+    if sanity_status == 'FAILURE' or gate_status == 'FAILURE':
+        cat['status'] = 'FAILURE'
+    elif sanity_exists and sanity_status != 'SUCCESS':
+        cat['status'] = 'unknown'
+    else:
+        cat['status'] = gate_status or 'unknown'
     gate_summary = (suite_summaries or {}).get('gate') or {}
     cat['time'] = gate_summary.get('elapsed_time') or ''
+    if sanity_exists:
+        sanity_secs = compute_step_elapsed_seconds(base_url, variant, SANITY_STEP)
+        gate_secs = compute_step_elapsed_seconds(base_url, variant, TESTSUITES_GATE_STEP) if gate_exists else None
+        if sanity_secs and (not gate_exists or gate_secs):
+            cat['time'] = format_hours_minutes_test_step_display(sanity_secs + (gate_secs or 0))
+        else:
+            cat['time'] = 'unknown'
 
     if cat['status'] == 'FAILURE' and variant and variant != 'unknown':
-        cat['failed_steps'] = TESTSUITES_GATE_STEP
-        content = fetch_artifact(base_url, f"artifacts/{variant}/{TESTSUITES_GATE_STEP}/build-log.txt")
-        patterns: List[Dict] = []
-        log_text = ''
-        if content:
-            text = content.decode('utf-8', errors='ignore')
-            patterns = check_log_for_patterns(text, f"{TESTSUITES_GATE_STEP}/build-log.txt")
-            log_text = text[-100_000:] if len(text) > 100_000 else text
-        rc = determine_root_cause([], patterns, metadata, log_text)
+        failed_steps = []
+        if sanity_status == 'FAILURE':
+            failed_steps.append(SANITY_STEP)
+        if classification.get('gate_status') == 'FAILURE':
+            failed_steps.append(TESTSUITES_GATE_STEP)
+        cat['failed_steps'] = ', '.join(failed_steps)
+        steps_result = analyze_steps_failure(base_url, variant, failed_steps)
+        rc = determine_root_cause(
+            [], steps_result['detected_patterns'], metadata, steps_result['build_log_text']
+        )
         cat['primary_pattern'] = rc.get('primary_pattern') or ''
         cat['confidence'] = rc.get('confidence') or ''
         cat['root_cause'] = rc.get('likely_cause') or ''
@@ -1592,20 +1705,22 @@ def build_result_categories(
     Top-level orchestrator for the per-category SUCCESS/FAILURE breakdown
     described in the prowjob-analyzer plan: ``infra``, ``overall``,
     ``smoke``, then one entry per :data:`TESTSUITES_SUITE_STEPS` key (today
-    ``osc``/``kata_upstream``/``caa``), in that fixed order -- always, for
+    ``osc``/``kata_upstream``/``caa``), followed by ``cluster_install`` and
+    ``OSC_CI_steps``, in that fixed order -- always, for
     every job, regardless of which categories passed, failed, or are "not
     run"/"skipped" (see the plan's §6.2 fixed-layout requirement). Each
     entry is a plain dict: ``{status, time, failed_steps, primary_pattern,
     confidence, root_cause}``.
 
-    When ``infra``'s own status is ``FAILURE``, every other category is
-    reported as ``'skipped'`` rather than its own independent result:
+    When ``infra``'s own status is ``FAILURE``, test categories are
+    reported as ``'skipped'`` rather than their own independent result:
     ci-operator skips the test:-phase gate step whenever the pre: phase
     fails, and in practice the post:-phase testsuites chain doesn't produce
     a meaningful result either in that case -- so once infra itself is
     broken, ``overall``/``smoke``/every suite are treated as skipped instead
     of evaluating (and fetching build-logs for) whatever each one's own
-    ``finished.json`` happens to say.
+    ``finished.json`` happens to say. The two pre-test categories retain
+    independent results.
 
     Reuses ``classification``/``suite_summaries`` (already computed once by
     dig.py via :func:`classify_testsuites_result`/:func:`summarize_all_suites`)
@@ -1659,6 +1774,7 @@ def build_result_categories(
 
     categories: Dict[str, Dict] = {}
     categories['infra'] = _build_infra_category(base_url, variant, metadata, infra_info)
+    pre_categories = _build_pre_categories(base_url, variant, metadata, infra_info, status)
 
     if categories['infra']['status'] == 'FAILURE':
         skipped = _new_category()
@@ -1667,6 +1783,7 @@ def build_result_categories(
         categories['smoke'] = dict(skipped)
         for suite_key in TESTSUITES_SUITE_STEPS:
             categories[suite_key.replace('-', '_')] = dict(skipped)
+        categories.update(pre_categories)
         return categories
 
     categories['overall'] = _build_overall_category(prowjob_data, status, prowjob_elapsed_time)
@@ -1718,4 +1835,5 @@ def build_result_categories(
         )
         categories['overall']['root_cause'] = ''
 
+    categories.update(pre_categories)
     return categories

@@ -331,7 +331,8 @@ class TestFixedLayoutRegression(unittest.TestCase):
         self.assertEqual(orders[1], orders[2])
         self.assertEqual(
             orders[0],
-            ['infra', 'overall', 'smoke'] + [k.replace('-', '_') for k in TESTSUITES_SUITE_STEPS],
+            ['infra', 'overall', 'smoke'] + [k.replace('-', '_') for k in TESTSUITES_SUITE_STEPS]
+            + ['cluster_install', 'OSC_CI_steps'],
         )
 
 
@@ -365,14 +366,15 @@ class TestExtensibilityRegression(unittest.TestCase):
 
         self.assertEqual(
             list(categories.keys()),
-            ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa', 'extra_suite'],
+            ['infra', 'overall', 'smoke', 'osc', 'kata_upstream', 'caa', 'extra_suite',
+             'cluster_install', 'OSC_CI_steps'],
         )
 
         report_data = _make_report_data(categories)
         csv_text = generate_csv_report(report_data, header=True)
         header = _parse_csv_line(csv_text.splitlines()[0])
 
-        self.assertEqual(len(header), 51)
+        self.assertEqual(len(header), 63)
 
         # Base (A-I) columns untouched.
         self.assertEqual(header[:9], _EXPECTED_BASE_HEADER)
@@ -380,23 +382,31 @@ class TestExtensibilityRegression(unittest.TestCase):
         # Status block: the 6 original categories' status columns, in their
         # original relative order, plus the new suite's appended at the end
         # of that block.
-        status_block = header[9:16]
-        self.assertEqual(status_block, _EXPECTED_STATUS_HEADER + ['extra_suite_status'])
+        status_block = header[9:18]
+        self.assertEqual(status_block, _EXPECTED_STATUS_HEADER + [
+            'extra_suite_status', 'cluster_install_status', 'OSC_CI_steps_status',
+        ])
 
         # Detail block: the 6 original categories' 5-column blocks, in their
         # original relative order and internally unchanged, plus the new
         # suite's own 5-column block appended at the end.
-        detail_block = header[16:]
+        detail_block = header[18:]
         self.assertEqual(
             detail_block,
             _EXPECTED_DETAIL_HEADER + [
                 'extra_suite_time', 'extra_suite_failed_steps', 'extra_suite_primary_pattern',
                 'extra_suite_confidence', 'extra_suite_root_cause',
+                'cluster_install_time', 'cluster_install_failed_steps', 'cluster_install_primary_pattern',
+                'cluster_install_confidence', 'cluster_install_root_cause',
+                'OSC_CI_steps_time', 'OSC_CI_steps_failed_steps', 'OSC_CI_steps_primary_pattern',
+                'OSC_CI_steps_confidence', 'OSC_CI_steps_root_cause',
             ],
         )
 
         # No original column was renamed or reordered relative to the others.
-        original_columns_present = [h for h in header if not h.startswith('extra_suite')]
+        original_columns_present = [h for h in header if not h.startswith(
+            ('extra_suite', 'cluster_install', 'OSC_CI_steps')
+        )]
         self.assertEqual(original_columns_present, _EXPECTED_HEADER)
 
 
