@@ -7,14 +7,17 @@ import (
 
 	"github.com/go-logr/logr"
 	configv1 "github.com/openshift/api/config/v1"
+	consolev1 "github.com/openshift/api/console/v1"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -35,6 +38,15 @@ func newConsolePluginTestReconciler(t *testing.T, objs ...client.Object) (*Conso
 	if err := networkingv1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := consolev1.Install(scheme); err != nil {
+		t.Fatal(err)
+	}
+	csvGV := schema.GroupVersion{Group: "operators.coreos.com", Version: "v1alpha1"}
+	scheme.AddKnownTypeWithName(csvGV.WithKind("ClusterServiceVersion"), &unstructured.Unstructured{})
+	scheme.AddKnownTypeWithName(csvGV.WithKind("ClusterServiceVersionList"), &unstructured.UnstructuredList{})
 
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	return &ConsolePluginReconciler{
@@ -87,6 +99,62 @@ func TestConsolePluginDisabledByDefault(t *testing.T) {
 	got := consoleOperatorConfig(t, cl)
 	if hasPlugin(got, r.PluginName) {
 		t.Fatalf("plugin %q enabled without an administrator action, spec.plugins=%v", r.PluginName, got.Spec.Plugins)
+	}
+	if _, ok := got.Annotations[r.enabledMarkerKey()]; ok {
+		t.Fatalf("marker annotation %q set while the plugin is disabled, annotations=%v", r.enabledMarkerKey(), got.Annotations)
+	}
+}
+
+func TestReconcileDisabledKeepsOnlyConsolePluginCR(t *testing.T) {
+	// Upgrade from a release that deployed the dormant backend: the backend
+	// objects exist, the plugin was never enabled. Reconcile must keep only
+	// the ConsolePlugin CR and remove the backend.
+	const (
+		name = "osc-openshift-console-plugin"
+		ns   = "test-ns"
+	)
+	console := &operatorv1.Console{
+		ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
+		Spec:       operatorv1.ConsoleSpec{Plugins: []string{"monitoring-plugin"}},
+	}
+	version := &configv1.ClusterVersion{
+		ObjectMeta: metav1.ObjectMeta{Name: "version"},
+		Status: configv1.ClusterVersionStatus{
+			Desired: configv1.Release{Version: "4.22.0"},
+		},
+	}
+	backend := []client.Object{
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}},
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}},
+		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-" + name, Namespace: ns}},
+	}
+	r, cl := newConsolePluginTestReconciler(t, append([]client.Object{console, version}, backend...)...)
+	r.ImageEnvVar = "TEST_PLUGIN_IMAGE"
+	t.Setenv("TEST_PLUGIN_IMAGE", "quay.io/test/plugin:latest")
+
+	// Second pass proves idempotency over absent objects.
+	for i := 0; i < 2; i++ {
+		if _, err := r.Reconcile(context.Background(), ctrl.Request{}); err != nil {
+			t.Fatalf("reconcile %d: %v", i, err)
+		}
+	}
+
+	for _, obj := range backend {
+		if err := cl.Get(context.Background(), client.ObjectKeyFromObject(obj), obj); err == nil {
+			t.Fatalf("%T %s still present while the plugin is disabled", obj, obj.GetName())
+		}
+	}
+	cp := &consolev1.ConsolePlugin{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	if err := cl.Get(context.Background(), client.ObjectKey{Name: name}, cp); err != nil {
+		t.Fatalf("ConsolePlugin CR not kept: %v", err)
+	}
+	if cp.Spec.Backend.Service.Name != name {
+		t.Fatalf("ConsolePlugin CR backend service name = %q, want %q", cp.Spec.Backend.Service.Name, name)
+	}
+	got := consoleOperatorConfig(t, cl)
+	if hasPlugin(got, name) {
+		t.Fatalf("plugin %q enabled without an administrator action, spec.plugins=%v", name, got.Spec.Plugins)
 	}
 	if _, ok := got.Annotations[r.enabledMarkerKey()]; ok {
 		t.Fatalf("marker annotation %q set while the plugin is disabled, annotations=%v", r.enabledMarkerKey(), got.Annotations)
