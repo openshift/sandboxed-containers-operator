@@ -265,4 +265,49 @@ func TestCSVCacheEntryRequiresTheAPIToBeServed(t *testing.T) {
 			t.Fatalf("expected cache construction to succeed without the CSV entry: %v", err)
 		}
 	})
+
+	// With the entry dropped, a CSV watch registered anyway would take its
+	// informer from the cluster-wide default cache as soon as the API shows
+	// up. That is why SetupWithManager gates the watch on CSVAPIServed.
+	t.Run("a CSV informer from the default cache is cluster-wide", func(t *testing.T) {
+		if err := apiextensionsv1.AddToScheme(scheme); err != nil {
+			t.Fatalf("adding apiextensions to the scheme: %v", err)
+		}
+		cl, err := client.New(cfg, client.Options{Scheme: scheme})
+		if err != nil {
+			t.Fatalf("client.New: %v", err)
+		}
+
+		ctx := context.Background()
+		if err := cl.Create(ctx, csvTestCRD()); err != nil {
+			t.Fatalf("installing the CSV CRD: %v", err)
+		}
+		for _, ns := range []string{controllers.OperatorNamespace, cacheScopeForeignNamespace} {
+			if err := cl.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
+				t.Fatalf("creating namespace %s: %v", ns, err)
+			}
+		}
+
+		// The CRD has to be established before the informer can list it.
+		deadline := time.Now().Add(time.Minute)
+		for {
+			err := cl.Create(ctx, newCSV("in-operator-ns", controllers.OperatorNamespace))
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("CSV CRD never became usable: %v", err)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if err := cl.Create(ctx, newCSV("elsewhere", cacheScopeForeignNamespace)); err != nil {
+			t.Fatalf("creating the foreign CSV: %v", err)
+		}
+
+		c := startCSVCache(t, cfg, scheme, nil)
+		got := cachedCSVNames(t, c)
+		if len(got) != 2 {
+			t.Fatalf("expected the default cache to hold both CSVs, got %v", got)
+		}
+	})
 }

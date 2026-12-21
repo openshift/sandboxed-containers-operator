@@ -259,8 +259,10 @@ func main() {
 
 	// Building the cache resolves the REST mapping of every ByObject key, so
 	// leaving this entry in place on a cluster that does not serve the CSV API
-	// would stop the manager from starting. Those clusters never register the
-	// console plugin controllers, so there is no CSV watch to scope.
+	// would stop the manager from starting. The console plugin controllers are
+	// still registered there, because they are gated on the OpenShift version
+	// alone, so they are told not to watch CSVs: without this entry such a
+	// watch would fall back to the cluster-wide default cache.
 	if !csvServed {
 		setupLog.Info("ClusterServiceVersion API is not served, omitting its cache entry")
 		delete(cacheOptions.ByObject, csvCacheKey)
@@ -370,6 +372,7 @@ func main() {
 					DisplayName:       cp.displayName,
 					ImageEnvVar:       cp.imageEnvVar,
 					OperatorCSVPrefix: "sandboxed-containers-operator",
+					CSVAPIServed:      csvServed,
 				}).SetupWithManager(mgr); err != nil {
 					setupLog.Error(err, "unable to create controller", "controller", "ConsolePlugin", "plugin", cp.name)
 					os.Exit(1)
