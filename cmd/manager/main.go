@@ -101,32 +101,6 @@ func SetTimeEncoderToRfc3339() zap.Opts {
 	}
 }
 
-// csvAPIServed reports whether the cluster serves the OLMv0 ClusterServiceVersion
-// API. Clusters without it are supported: findOperatorCSV treats a no-match as
-// "not installed by OLMv0", and the console plugin controllers that watch CSVs are
-// only registered on OpenShift 4.22 and later.
-func csvAPIServed(cfg *rest.Config, gvk schema.GroupVersionKind) (bool, error) {
-	discoveryClient, err := discovery.NewDiscoveryClientForConfig(cfg)
-	if err != nil {
-		return false, err
-	}
-
-	resources, err := discoveryClient.ServerResourcesForGroupVersion(gvk.GroupVersion().String())
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-
-	for _, resource := range resources.APIResources {
-		if resource.Kind == gvk.Kind {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func main() {
 	var metricsAddr string
 	var enableLeaderElection bool
@@ -223,8 +197,15 @@ func main() {
 
 	csvServed, err := csvAPIServed(cfg, csvCacheKey.GroupVersionKind())
 	if err != nil {
-		setupLog.Error(err, "unable to determine whether the ClusterServiceVersion API is served")
-		os.Exit(1)
+		// Discovery can fail transiently, for example while the apiserver is
+		// rolling out or an aggregated API is briefly unavailable (503, which
+		// is not IsNotFound). Assume the API is served: keeping the entry
+		// scoped is the safe default, because dropping it would silently
+		// restore the cluster-wide ClusterServiceVersion informer this
+		// scoping exists to prevent. If the API really is absent, building
+		// the cache fails loudly and the manager retries on restart.
+		setupLog.Error(err, "could not determine whether the ClusterServiceVersion API is served, assuming it is")
+		csvServed = true
 	}
 
 	// The controller runtime can end up caching all objects in the cluster and cause OOM.
@@ -461,6 +442,32 @@ func main() {
 		setupLog.Error(startErr, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// csvAPIServed reports whether the cluster serves the OLMv0 ClusterServiceVersion
+// API. Clusters without it are supported: findOperatorCSV treats a no-match as
+// "not installed by OLMv0", and the console plugin controllers that watch CSVs are
+// only registered on OpenShift 4.22 and later.
+func csvAPIServed(cfg *rest.Config, gvk schema.GroupVersionKind) (bool, error) {
+	discoveryClient, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return false, err
+	}
+
+	resources, err := discoveryClient.ServerResourcesForGroupVersion(gvk.GroupVersion().String())
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	for _, resource := range resources.APIResources {
+		if resource.Kind == gvk.Kind {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func fixScc(ctx context.Context, mgr manager.Manager) error {
