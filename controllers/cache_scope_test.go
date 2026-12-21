@@ -17,6 +17,7 @@ package controllers_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -105,8 +106,14 @@ func startCSVCache(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme, byObj
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = c.Start(ctx) }()
+	started := make(chan error, 1)
+	go func() { started <- c.Start(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-started; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("cache.Start: %v", err)
+		}
+	})
 
 	syncCtx, syncCancel := context.WithTimeout(ctx, time.Minute)
 	defer syncCancel()

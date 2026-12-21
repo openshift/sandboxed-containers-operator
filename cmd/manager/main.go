@@ -195,8 +195,12 @@ func main() {
 		Kind:    "ClusterServiceVersion",
 	})
 
-	csvServed, err := csvAPIServed(cfg, csvCacheKey.GroupVersionKind())
+	csvServed, err := csvAPIServed(ctx, cfg, csvCacheKey.GroupVersionKind())
 	if err != nil {
+		if ctx.Err() != nil {
+			setupLog.Error(err, "startup cancelled while determining whether the ClusterServiceVersion API is served")
+			os.Exit(1)
+		}
 		// Discovery can fail transiently, for example while the apiserver is
 		// rolling out or an aggregated API is briefly unavailable (503, which
 		// is not IsNotFound). Assume the API is served: keeping the entry
@@ -448,14 +452,22 @@ func main() {
 // API. Clusters without it are supported: findOperatorCSV treats a no-match as
 // "not installed by OLMv0", and the console plugin controllers that watch CSVs are
 // only registered on OpenShift 4.22 and later.
-func csvAPIServed(cfg *rest.Config, gvk schema.GroupVersionKind) (bool, error) {
+func csvAPIServed(ctx context.Context, cfg *rest.Config, gvk schema.GroupVersionKind) (bool, error) {
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(cfg)
 	if err != nil {
 		return false, err
 	}
 
-	resources, err := discoveryClient.ServerResourcesForGroupVersion(gvk.GroupVersion().String())
-	if err != nil {
+	// DiscoveryClient.ServerResourcesForGroupVersion issues its request with
+	// context.TODO(), so it cannot observe startup cancellation. Perform the
+	// same discovery GET through the REST client with the caller's context.
+	path := "/apis/" + gvk.GroupVersion().String()
+	if gvk.Group == "" {
+		path = "/api/" + gvk.Version
+	}
+
+	resources := &metav1.APIResourceList{}
+	if err := discoveryClient.RESTClient().Get().AbsPath(path).Do(ctx).Into(resources); err != nil {
 		if k8serrors.IsNotFound(err) {
 			return false, nil
 		}
