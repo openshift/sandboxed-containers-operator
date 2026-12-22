@@ -375,6 +375,19 @@ spec:
                 sed -i "s|image: .*|image: ${BUNDLE_IMG}|" "$RENDER_TEMPLATE"
                 base64 fbc/icon.png > /workdir/icon.base64
                 yq -i ".entries[0].icon.base64data = \"$(cat /workdir/icon.base64)\"" "$RENDER_TEMPLATE"
+                # The channel entry in the template carries VERSION placeholders
+                # (see fbc/render.sh): fill them from the selected bundle image.
+                # The on-pr-* image tags carry no version information, and in
+                # BUNDLE_ONLY mode the bundle comes from the snapshot, so read
+                # the name from the bundle image itself in both build modes.
+                BUNDLE_NAME=$(DOCKER_CONFIG="$BUNDLE_DOCKER_CONFIG" opm render "$BUNDLE_IMG" \
+                    | yq -r 'select(.schema == "olm.bundle") | .name')
+                BUNDLE_VERSION=${BUNDLE_NAME##*.v}
+                if [ -z "$BUNDLE_NAME" ] || [ "$BUNDLE_VERSION" = "$BUNDLE_NAME" ]; then
+                    echo "Unable to read the bundle name from $BUNDLE_IMG" >&2
+                    exit 1
+                fi
+                sed -i "s|VERSION|$BUNDLE_VERSION|g" "$RENDER_TEMPLATE"
                 mkdir -p fbc/test-fbc/catalog/sandboxed-containers-operator
                 echo "Rendering catalog..."
                 opm --migrate-level bundle-object-to-csv-metadata \

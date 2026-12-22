@@ -7,8 +7,9 @@ entries:
     name: sandboxed-containers-operator
     schema: olm.package
   # The channel entry below is derived from the bundle image at build time:
-  # render.sh replaces the VERSION placeholders with the version of the
-  # bundle this template references. Never put a real version number here.
+  # fbc/render.sh and tests/build-test-artifacts.yaml replace the VERSION
+  # placeholders with the version of the bundle this template references.
+  # Never put a real version number here.
   - entries:
       - name: sandboxed-containers-operator.vVERSION
         skipRange: '>=1.1.0 <VERSION'
