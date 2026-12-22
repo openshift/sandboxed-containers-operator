@@ -8,6 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/repos.sh"
+source "$SCRIPT_DIR/mintmaker-titles.sh"
 
 PR_TYPE=""
 REPO_FILTER=""
@@ -47,40 +48,8 @@ if [[ -n "$REPO_FILTER" ]]; then
     fi
 fi
 
-is_mintmaker_pr() {
-    local title="$1"
-    # Match any Red Hat UBI base image update (ubi9/* or ubi10/*) or Konflux references update
-    [[ "$title" == "chore(deps): update konflux references"* ]] && return 0
-    [[ "$title" == "Update Konflux references"* ]] && return 0
-    [[ "$title" == "chore(deps): update registry.access.redhat.com/ubi9"* ]] && return 0
-    [[ "$title" == "chore(deps): update registry.access.redhat.com/ubi10"* ]] && return 0
-    [[ "$title" == "chore(deps): update registry.redhat.io/rhel9/rhel-bootc"* ]] && return 0
-    [[ "$title" == "chore(deps): update registry.redhat.io/ubi9"* ]] && return 0
-    [[ "$title" == "Update registry.access.redhat.com/ubi9"* ]] && return 0
-    [[ "$title" == "Update registry.access.redhat.com/ubi10"* ]] && return 0
-    [[ "$title" == "Update registry.redhat.io/rhel9/rhel-bootc"* ]] && return 0
-    [[ "$title" == "Update registry.redhat.io/ubi9"* ]] && return 0
-    # Grouped UBI base image updates (renovate.json groupName: "ubi base images")
-    # We need to keep both individual update titles and grouped titles referenced,
-    # because Mintmaker will keep using the single-title if only one image needs
-    # to be updated when it runs.
-    [[ "$title" == "chore(deps): update ubi base images"* ]] && return 0
-    [[ "$title" == "Update ubi base images"* ]] && return 0
-    # Grouped Dockerfile base image updates (renovate.json groupName:
-    # "container base images"), used by the console plugin repositories
-    # (ubi9 nodejs builder image + ubi9 nginx base image)
-    [[ "$title" == "chore(deps): update container base images"* ]] && return 0
-    [[ "$title" == "Update container base images"* ]] && return 0
-    # RPM lockfiles and git submodules
-    [[ "$title" == "chore(deps): refresh rpm lockfiles"* ]] && return 0
-    [[ "$title" == "Update podvm-payload/kata-containers digest"* ]] && return 0
-    [[ "$title" == "chore(deps): update podvm-payload/kata-containers"* ]] && return 0
-    [[ "$title" == "Update podvm-payload/guest-components digest"* ]] && return 0
-    [[ "$title" == "chore(deps): update podvm-payload/guest-components"* ]] && return 0
-    [[ "$title" == "Update config/peerpods/podvm/cloud-api-adaptor digest"* ]] && return 0
-    [[ "$title" == "chore(deps): update config/peerpods/podvm/cloud-api-adaptor"* ]] && return 0
-    return 1
-}
+# is_mintmaker_pr() now lives in mintmaker-titles.sh (shared with
+# fix-rpm-lockfile.sh, which additionally needs the base-image subset).
 
 # Process each repository
 all_prs='[]'

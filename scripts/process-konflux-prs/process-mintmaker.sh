@@ -325,7 +325,7 @@ while IFS= read -r pr; do
                 no-credentials)
                     reason="build checks failed: ${build_names} — RPM fix skipped: credentials not configured"
                     ;;
-                not-applicable|no-rpm-failure)
+                not-applicable|no-rpm-failure|not-a-base-image-update)
                     ;; # common, uninformative cases: keep the plain reason
                 *)
                     reason="build checks failed: ${build_names} — RPM fix: ${fix_status}: ${fix_reason}"

@@ -4,7 +4,9 @@
 # When a base-image update PR fails its Konflux component build because the
 # pinned RPM lockfile (rpms.lock.yaml / rpms.in.yaml) is stale for the new
 # base image, this helper:
-#   1. checks that the PR is still in a bot-only state (exactly one commit),
+#   1. checks that the PR's title matches a base image update family
+#      (mintmaker-titles.sh) and that it is still in a bot-only state
+#      (exactly one commit),
 #   2. finds, for each requested component, the directory holding the RPM
 #      lockfiles (the "rpm" prefetch path in the component's
 #      .tekton/<component>-pull-request.yaml of the PR branch),
@@ -37,6 +39,8 @@
 #   fix-needed          (dry-run) all conditions met, would push a fix
 #   fix-pushed          fix commit pushed to the PR branch
 #   multiple-commits    PR already has more than the bot's single commit
+#   not-a-base-image-update  PR is a Mintmaker PR, but not a base image
+#                        update (konflux references, digest update, ...)
 #   not-applicable      component pipeline has no RPM prefetch / no rpms.in.yaml
 #   no-rpm-failure      failing task logs were read and show no RPM install error
 #   logs-unavailable    the failing task logs could not be fully retrieved,
@@ -65,6 +69,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/repos.sh"
+source "$SCRIPT_DIR/mintmaker-titles.sh"
 
 # Log patterns indicating a package-install/depsolve failure in the build.
 RPM_ERROR_PATTERN='Could not depsolve transaction|Unable to find a match|No match for argument|providers can be installed'
@@ -159,18 +164,10 @@ emit() { # emit STATUS REASON
           status: $status, reason: $reason} + $extra'
 }
 
-# The .tekton pipeline definitions are parsed with python3 + PyYAML: a broken
-# environment must surface as an error, not silently degrade every component
-# to not-applicable.
-if ! python3 -c 'import yaml' >/dev/null 2>&1; then
-    emit error "python3 with the yaml module (PyYAML) is required to parse the .tekton pipelines"
-    exit 0
-fi
-
-# ─── 1. PR state and single-commit guard ─────────────────────────────────────
+# ─── 1. PR state and eligibility guards ──────────────────────────────────────
 
 pr_json=$(gh pr view "$PR" --repo "$REPO_URL" \
-    --json state,commits,headRefName,headRefOid,baseRefName,headRepository,headRepositoryOwner) || {
+    --json state,title,commits,headRefName,headRefOid,baseRefName,headRepository,headRepositoryOwner) || {
     emit error "gh pr view failed for $REPO#$PR"
     exit 0
 }
@@ -178,6 +175,18 @@ pr_json=$(gh pr view "$PR" --repo "$REPO_URL" \
 state=$(echo "$pr_json" | jq -r '.state')
 if [[ "$state" != "OPEN" ]]; then
     emit error "PR is $state, not OPEN"
+    exit 0
+fi
+
+# Regenerating the lockfiles adapts them to a NEW base image: it only makes
+# sense when the PR is itself a base image update. Other Mintmaker families
+# (konflux references, image digest updates, lockfile refreshes) are not
+# repaired here even when their builds fail with RPM errors. This check
+# comes before the commit-count and environment checks so that a
+# non-matching PR keeps its plain build-failure reason.
+title=$(echo "$pr_json" | jq -r '.title')
+if ! is_base_image_update_title "$title"; then
+    emit not-a-base-image-update "PR is not a base image update (title: '$title')"
     exit 0
 fi
 
@@ -194,6 +203,15 @@ head_slug=$(echo "$pr_json" | jq -r '.headRepositoryOwner.login + "/" + .headRep
 
 if [[ "$head_slug" != "$REPO_SLUG" ]]; then
     emit fork-head "PR branch lives in $head_slug, not in $REPO_SLUG"
+    exit 0
+fi
+
+# The .tekton pipeline definitions are parsed with python3 + PyYAML: a broken
+# environment must surface as an error, not silently degrade every component
+# to not-applicable. It is only reached for PRs that passed the eligibility
+# guards, so it never masks the not-a-base-image-update status.
+if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+    emit error "python3 with the yaml module (PyYAML) is required to parse the .tekton pipelines"
     exit 0
 fi
 

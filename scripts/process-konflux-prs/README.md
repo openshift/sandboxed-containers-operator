@@ -66,14 +66,17 @@ lockfile pinned in the repository (rpms.in.yaml / rpms.lock.yaml) is stale for
 the new base image. When a Mintmaker PR shows a failed component build, the
 run attempts to fix this automatically:
 
-1. The failure must involve a component whose Konflux pipeline declares an
+1. The PR must be a base image update (its title must match one of the
+   base-image families in `mintmaker-titles.sh`, shared with the PR
+   classification in `list-prs.sh`).
+2. The failure must involve a component whose Konflux pipeline declares an
    `rpm` prefetch — the lockfile directory is read from the component's
    `.tekton/<component>-pull-request.yaml` on the PR branch, so no component
    list is maintained here.
-2. The logs of the failing pipeline tasks (fetched from the cluster, or from
+3. The logs of the failing pipeline tasks (fetched from the cluster, or from
    KubeArchive once the pipelinerun has been pruned) must show an RPM
    install/depsolve error.
-3. The PR must still carry exactly the Konflux bot's single commit.
+4. The PR must still carry exactly the Konflux bot's single commit.
 
 The fix clones the PR branch into a temporary directory, regenerates the
 lockfiles with the internal `update-rpms-lock.sh` utility, verifies that the
@@ -136,6 +139,7 @@ In order to control its execution for select PRs, we can also use the labels:
 | File | Purpose |
 |------|---------|
 | `repos.sh` | Sourced by all scripts. Central registry of the repositories in scope (short name → GitHub URL) and the `repo_to_github()` helper returning the `owner/repo` slug. This is the single place to edit when adding or removing a repository. |
+| `mintmaker-titles.sh` | Sourced by `list-prs.sh` and `fix-rpm-lockfile.sh`. Single source of truth for the Mintmaker PR title families: `is_mintmaker_pr()` classifies a title, `is_base_image_update_title()` selects the base-image subset for which the RPM lockfile auto-fix is eligible. |
 
 ### Stage scripts
 
