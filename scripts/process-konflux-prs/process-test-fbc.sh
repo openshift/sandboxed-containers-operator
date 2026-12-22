@@ -1,12 +1,16 @@
 #!/bin/bash
 # Test-FBC PR processing workflow.
-# Handles "chore(deps): update osc-operator-bundle" PRs, which are deliberately
-# excluded from the regular nudge flow and should only run when the Mintmaker
-# and Nudge queues are fully drained.
+# Handles the nudge PRs that update a product's test catalog: they carry the
+# konflux-nudge label and their title updates the product's operator bundle
+# image (see PRODUCT_TEST_FBC_BUNDLE in repos.sh, e.g. "chore(deps): update
+# osc-operator-bundle ..."). They are deliberately excluded from the regular
+# nudge flow and should only run when the Mintmaker and Nudge queues of the
+# product are fully drained.
 #
-# Usage: ./process-test-fbc.sh [--dry-run]
+# Usage: ./process-test-fbc.sh [--dry-run] [--product PRODUCT_NAME]
 #
 # With --dry-run: analyzes what would be done without performing labels or merges
+# With --product: only processes the test-fbc PRs of that product's repositories
 #
 # Output: JSON
 #   {
@@ -23,11 +27,16 @@ source "$SCRIPT_DIR/repos.sh"
 
 # Parse options
 DRY_RUN=false
+PRODUCT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run)
       DRY_RUN=true
       shift
+      ;;
+    --product)
+      PRODUCT="$2"
+      shift 2
       ;;
     *)
       echo "Unknown option: $1" >&2
@@ -36,7 +45,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --test-fbc)
+if [[ -n "$PRODUCT" ]]; then
+    if [[ -z "${PRODUCT_TEST_FBC_BUNDLE[$PRODUCT]:-}" ]]; then
+        echo "Error: Unknown product '$PRODUCT'" >&2
+        echo "Valid products: ${!PRODUCT_TEST_FBC_BUNDLE[*]}" >&2
+        exit 1
+    fi
+fi
+
+snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --test-fbc ${PRODUCT:+--product "$PRODUCT"})
 
 if [ "$(echo "$snapshot" | jq 'length')" -eq 0 ]; then
     echo '{"empty":true,"labelled":[],"merged":[],"skipped":[],"held":[]}'

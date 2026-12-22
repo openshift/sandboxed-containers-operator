@@ -9,9 +9,9 @@
 # title and included in the output as "source_component".
 # Note: Nudge PR titles mention the SOURCE component (what was rebuilt),
 #       not the TARGET component (what is being updated)
-# Note: the test-fbc PRs (osc-operator-bundle updates) are included in the
+# Note: the test-fbc PRs (operator bundle updates) are included in the
 #       search: they carry the konflux-nudge label too, and they are the only
-#       PRs that rebuild the osc-test-fbc components.
+#       PRs that rebuild the test-fbc components.
 #
 # Limitation: PRs that have not run their build pipeline yet (no ok-to-test
 # label, hence no status checks) have no known target components, so they
@@ -45,8 +45,8 @@ if [[ -z "$COMPONENT" ]]; then
 fi
 
 # Snapshot all open nudge PRs with their status (including target components).
-# Both regular nudge PRs and test-fbc PRs (osc-operator-bundle updates) are
-# needed: the latter are the only PRs that rebuild the osc-test-fbc components,
+# Both regular nudge PRs and test-fbc PRs (operator bundle updates) are
+# needed: the latter are the only PRs that rebuild the test-fbc components,
 # but list-prs.sh classifies them as "test-fbc", so a plain --nudge snapshot
 # would miss them.
 nudge_snapshot=$("$SCRIPT_DIR/snapshot-prs.sh" --nudge)
