@@ -1,0 +1,17 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+  name: openshift-sandboxed-containers-peerpod-viewer
+rules:
+- apiGroups:
+  - confidentialcontainers.org
+  resources:
+  - peerpods
+  - peerpods/status
+  verbs:
+  - get
+  - list
+  - watch
