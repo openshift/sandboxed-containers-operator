@@ -67,7 +67,19 @@ JOB_NAME_TEMPLATE = (
 
 DEFAULT_VERSIONS = ['420', '421', '422', '500']
 DEFAULT_PROVIDERS = ['azure', 'aws', 'aro']
-DEFAULT_WORKLOADS = ['kata', 'peerpods', 'coco']
+# azure-only disconnected jobs; missing provider x workload combos are
+# skipped as 404/500 below, same as any other hole in the matrix.
+DEFAULT_WORKLOADS = ['kata', 'peerpods', 'coco', 'kata-disconnected', 'peerpods-disconnected']
+
+# Baremetal jobs (real hardware, no cloud provider) use a separate name
+# scheme: periodic-ci-...-bm-bm-osc-1-14-{snp,tdx}-ocp-{version}-{network}
+BM_JOB_TEMPLATE = (
+    'periodic-ci-openshift-sandboxed-containers-operator-devel-'
+    'bm-bm-osc-1-14-{security}-ocp-{version}-{network}'
+)
+BM_VERSIONS = ['4-20', '4-21', '4-22', '5-0']
+BM_SECURITY_TYPES = ['snp', 'tdx']
+BM_NETWORKS = ['default', 'disconnected', 'restricted']
 
 # A custom --job-template could be crafted (or a version/provider/workload
 # value could sneak in) so that the formatted job name contains path
@@ -290,6 +302,63 @@ Examples:
                 print(f"# {job_name} ({len(records)} build(s) since {args.since.date()})")
             for r in records:
                 print(r['url'])
+
+    # Baremetal jobs: same fetch/accumulate logic as above, separate matrix
+    # since there's no provider/workload axis to cross-join (see BM_* above).
+    for version in BM_VERSIONS:
+        for security in BM_SECURITY_TYPES:
+            for network in BM_NETWORKS:
+                job_name = BM_JOB_TEMPLATE.format(
+                    version=version, security=security, network=network,
+                )
+                if args.delay:
+                    time.sleep(args.delay)
+
+                logger.info(f"Fetching {job_name}")
+                try:
+                    records = fetch_one_job(
+                        job_name, args.bucket, args.result, args.since, args.until,
+                    )
+                except HTTPError as e:
+                    if e.code in (404, 500):
+                        logger.warning(f"Skipping {job_name}: job doesn't exist on Prow ({e})")
+                        missing_jobs.append(job_name)
+                    else:
+                        logger.warning(f"Skipping {job_name}: fetch failed: {e}")
+                        failed_jobs.append(job_name)
+                    continue
+                except Exception as e:
+                    logger.warning(f"Skipping {job_name}: fetch failed: {e}")
+                    failed_jobs.append(job_name)
+                    continue
+
+                if not records:
+                    logger.info(f"{job_name}: no matching builds")
+                    empty_jobs += 1
+                    continue
+
+                found_jobs += 1
+                logger.info(f"{job_name}: {len(records)} build(s) matched")
+
+                for r in records:
+                    r['version'] = version
+                    r['provider'] = 'bm'
+                    r['workload'] = 'kata'
+                    r['tee'] = security
+                    r['network'] = network
+                    r['job_name'] = job_name
+
+                if output_dir:
+                    ext = 'json' if args.json else 'txt'
+                    write_records(records, output_dir / f'{job_name}.{ext}', args.json)
+
+                if args.json:
+                    all_json_records.extend(records)
+                else:
+                    if not args.no_group_headers:
+                        print(f"# {job_name} ({len(records)} build(s) since {args.since.date()})")
+                    for r in records:
+                        print(r['url'])
 
     if args.json:
         print(json.dumps(all_json_records, indent=2))
