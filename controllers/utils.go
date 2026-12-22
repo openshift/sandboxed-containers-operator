@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	yaml "github.com/ghodss/yaml"
 	"github.com/go-logr/logr"
 	configv1 "github.com/openshift/api/config/v1"
 	mcfgv1 "github.com/openshift/api/machineconfiguration/v1"
@@ -30,6 +29,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
+	yaml "sigs.k8s.io/yaml"
 )
 
 const (
