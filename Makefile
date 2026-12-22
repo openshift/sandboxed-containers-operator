@@ -372,8 +372,8 @@ catalog-push: ## Push a catalog image.
 fbc-catalog-render: opm ## Render FBC catalog from template using BUNDLE_IMG.
 	mkdir -p fbc/test-fbc/catalog/sandboxed-containers-operator
 	sed -e 's|image: .*|image: $(BUNDLE_IMG)|' \
-		-e 's|name: sandboxed-containers-operator\.v[0-9.]*|name: sandboxed-containers-operator.v$(VERSION)|' \
-		-e 's|skipRange: .*|skipRange: ">=1.1.0 <$(VERSION)"|' \
+		-e 's|name: sandboxed-containers-operator\.vVERSION|name: sandboxed-containers-operator.v$(strip $(VERSION))|' \
+		-e 's|skipRange: .*|skipRange: ">=1.1.0 <$(strip $(VERSION))"|' \
 		-e '/replaces:/d' \
 		fbc/test-fbc/catalog-template.yaml > fbc/test-fbc/catalog-template.yaml.render
 	$(OPM) alpha render-template basic --migrate-level bundle-object-to-csv-metadata \
