@@ -72,9 +72,11 @@ const (
 	enabledMarkerPrefix = "consoleplugin.openshift.io/enabled-"
 )
 
-// ConsolePluginReconciler deploys and maintains a console plugin independently
-// of any CR. It starts at operator boot and self-heals if any managed resource
-// is modified or deleted. Each instance manages one plugin (osc or coco).
+// ConsolePluginReconciler maintains a console plugin independently of any CR.
+// The backend is deployed only after an administrator enables the plugin; the
+// ConsolePlugin CR is kept either way so the plugin stays selectable in the
+// console UI. Each instance manages one plugin (osc or coco) and self-heals on
+// drift.
 type ConsolePluginReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -136,6 +138,15 @@ func (r *ConsolePluginReconciler) Reconcile(ctx context.Context, _ ctrl.Request)
 		return ctrl.Result{}, fmt.Errorf("console plugin enablement: %w", err)
 	}
 
+	if !enabled {
+		// Keep the ConsolePlugin CR so the plugin stays selectable in the
+		// console UI; run no backend until an administrator enables it.
+		if err := r.ensureConsolePluginCR(ctx); err != nil {
+			return ctrl.Result{}, fmt.Errorf("console plugin CR: %w", err)
+		}
+		return ctrl.Result{}, r.deleteBackendResources(ctx)
+	}
+
 	tlsDirectives, err := r.nginxTLSFromCluster(ctx)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("console plugin TLS profile: %w", err)
@@ -185,17 +196,33 @@ func (r *ConsolePluginReconciler) deleteResources(ctx context.Context) error {
 	if err := r.disableConsolePlugin(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("disabling console plugin: %w", err))
 	}
-	namespaced := []client.Object{
+	if err := r.deleteBackendResources(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	cr := &consolev1.ConsolePlugin{ObjectMeta: metav1.ObjectMeta{Name: r.PluginName}}
+	if err := r.Delete(ctx, cr); err != nil {
+		if !k8serrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("deleting %T %s: %w", cr, cr.GetName(), err))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	return nil
+}
+
+// deleteBackendResources removes the plugin backend objects, keeping the
+// cluster-scoped ConsolePlugin CR.
+func (r *ConsolePluginReconciler) deleteBackendResources(ctx context.Context) error {
+	backend := []client.Object{
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: r.PluginName, Namespace: r.namespace}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: r.PluginName, Namespace: r.namespace}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: r.PluginName, Namespace: r.namespace}},
 		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: r.networkPolicyName(), Namespace: r.namespace}},
 	}
-	clusterScoped := []client.Object{
-		&consolev1.ConsolePlugin{ObjectMeta: metav1.ObjectMeta{Name: r.PluginName}},
-	}
+	var errs []error
 	deleted := false
-	for _, obj := range append(namespaced, clusterScoped...) {
+	for _, obj := range backend {
 		if err := r.Delete(ctx, obj); err != nil {
 			if !k8serrors.IsNotFound(err) {
 				errs = append(errs, fmt.Errorf("deleting %T %s: %w", obj, obj.GetName(), err))
@@ -208,7 +235,7 @@ func (r *ConsolePluginReconciler) deleteResources(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	if deleted {
-		r.log.Info("Deleted console plugin resources")
+		r.log.Info("Deleted console plugin backend resources")
 	}
 	return nil
 }
@@ -795,10 +822,9 @@ func (r *ConsolePluginReconciler) certSecretHash(ctx context.Context) (string, e
 }
 
 func (r *ConsolePluginReconciler) ensureDeployment(ctx context.Context, image string, confHash string, certHash string, ocpVersion string, csv *unstructured.Unstructured, enabled bool) error {
-	// The backend only runs while an administrator has the plugin enabled. The
-	// Deployment is kept at zero replicas otherwise, so the plugin still appears
-	// in the console's plugin list (the ConsolePlugin CR stays) without spending
-	// resources on a plugin nobody uses.
+	// The backend only runs while an administrator has the plugin enabled.
+	// Reconcile does not reach this point otherwise; the zero-replica path is
+	// defense in depth.
 	replicas := int32(0)
 	if enabled {
 		replicas = 1
