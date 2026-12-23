@@ -157,7 +157,7 @@ spec:
         - name: url
           value: https://github.com/openshift/konflux-tasks
         - name: revision
-          value: c0b26efc3cf62b2ad2cde127f5309a4ac0cbfbcc
+          value: d69d7c2d52560249bcfceba79d910a982e7d541d
         - name: pathInRepo
           value: tasks/provide-prowjob/0.1/provide-prowjob.yaml
       params:
