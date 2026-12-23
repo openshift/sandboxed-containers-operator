@@ -1,8 +1,8 @@
 #!/bin/bash
 # List Konflux PRs from repositories
-# Usage: ./list-prs.sh [--mintmaker|--nudge] [--repo REPO_NAME]
+# Usage: ./list-prs.sh [--mintmaker|--nudge|--test-fbc] [--repo REPO_NAME] [--product PRODUCT_NAME]
 #
-# Outputs JSON array of PRs with: number, title, url, repo, type (mintmaker/nudge)
+# Outputs JSON array of PRs with: number, title, url, repo, type (mintmaker/nudge/test-fbc)
 
 set -euo pipefail
 
@@ -11,6 +11,7 @@ source "$SCRIPT_DIR/repos.sh"
 
 PR_TYPE=""
 REPO_FILTER=""
+PRODUCT_FILTER=""
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -31,8 +32,12 @@ while [[ $# -gt 0 ]]; do
             REPO_FILTER="$2"
             shift 2
             ;;
+        --product)
+            PRODUCT_FILTER="$2"
+            shift 2
+            ;;
         *)
-            echo "Usage: $0 [--mintmaker|--nudge|--test-fbc] [--repo REPO_NAME]" >&2
+            echo "Usage: $0 [--mintmaker|--nudge|--test-fbc] [--repo REPO_NAME] [--product PRODUCT_NAME]" >&2
             exit 1
             ;;
     esac
@@ -43,6 +48,15 @@ if [[ -n "$REPO_FILTER" ]]; then
     if [[ -z "${REPOS[$REPO_FILTER]:-}" ]]; then
         echo "Error: Unknown repository '$REPO_FILTER'" >&2
         echo "Valid repositories: ${!REPOS[*]}" >&2
+        exit 1
+    fi
+fi
+
+# Validate product filter if provided
+if [[ -n "$PRODUCT_FILTER" ]]; then
+    if [[ -z "${PRODUCT_TEST_FBC_BUNDLE[$PRODUCT_FILTER]:-}" ]]; then
+        echo "Error: Unknown product '$PRODUCT_FILTER'" >&2
+        echo "Valid products: ${!PRODUCT_TEST_FBC_BUNDLE[*]}" >&2
         exit 1
     fi
 fi
@@ -91,6 +105,11 @@ for repo_name in "${!REPOS[@]}"; do
         continue
     fi
 
+    # Skip if product filter is set and doesn't match
+    if [[ -n "$PRODUCT_FILTER" && "${REPO_PRODUCT[$repo_name]:-}" != "$PRODUCT_FILTER" ]]; then
+        continue
+    fi
+
     repo_url="${REPOS[$repo_name]}"
 
     # Get open PRs from red-hat-konflux bot
@@ -116,7 +135,15 @@ for repo_name in "${!REPOS[@]}"; do
 
         # Check if it's a Nudge PR (or the test-fbc subset of nudge PRs)
         if echo "$labels" | grep -q "konflux-nudge"; then
-            if [[ "$title" == "chore(deps): update osc-operator-bundle"* ]]; then
+            # A nudge PR updating the product's operator bundle image
+            # (see PRODUCT_TEST_FBC_BUNDLE in repos.sh) targets the product's
+            # test catalog, and is processed separately as a test-fbc PR.
+            bundle=""
+            repo_product="${REPO_PRODUCT[$repo_name]:-}"
+            if [[ -n "$repo_product" ]]; then
+                bundle="${PRODUCT_TEST_FBC_BUNDLE[$repo_product]:-}"
+            fi
+            if [[ -n "$bundle" && "$title" == "chore(deps): update ${bundle}"* ]]; then
                 pr_type="test-fbc"
             else
                 pr_type="nudge"

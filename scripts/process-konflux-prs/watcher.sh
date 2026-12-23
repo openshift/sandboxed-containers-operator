@@ -1,8 +1,20 @@
 #!/bin/bash
-# Call this (possibly with 'watch') to keep an eye on PRs that the skill will process
+# Call this (possibly with 'watch') to keep an eye on PRs that the scripts will process
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/repos.sh"
+
+# Build a repo short-name -> product map for jq
+repo_product_json=$(
+    for key in "${!REPO_PRODUCT[@]}"; do
+        jq -n --arg k "$key" --arg v "${REPO_PRODUCT[$key]}" '{($k): $v}'
+    done | jq -s 'add'
+)
+
 jq -rs 'add' \
-    <(./snapshot-prs.sh --mintmaker | jq '[.[] | .+{type:"mintmaker"}]') \
-    <(./snapshot-prs.sh --nudge     | jq '[.[] | .+{type:"nudge"}]') |   { printf 'REPO\tPR #\tTYPE\tBRANCH\tOK2TEST\tLGTM\tHOLD\tCHECKS\tTITLE\n'; jq -r '.[] | [
+    <("$SCRIPT_DIR/snapshot-prs.sh" --mintmaker | jq '[.[] | .+{type:"mintmaker"}]') \
+    <("$SCRIPT_DIR/snapshot-prs.sh" --nudge     | jq '[.[] | .+{type:"nudge"}]') \
+    <("$SCRIPT_DIR/snapshot-prs.sh" --test-fbc  | jq '[.[] | .+{type:"test-fbc"}]') |   { printf 'PRODUCT\tREPO\tPR #\tTYPE\tBRANCH\tOK2TEST\tLGTM\tHOLD\tCHECKS\tTITLE\n'; jq -r --argjson rp "$repo_product_json" '.[] | [
+    ($rp[.repo] // "-"),
     .repo,
     (.pr | tostring),
     .type,

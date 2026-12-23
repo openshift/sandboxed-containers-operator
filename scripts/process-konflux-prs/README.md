@@ -18,15 +18,18 @@ Also, it is important to be careful when merging multiple nudge PRs in parallel,
 as the build time and schedule can be unpredictable, leading to the latest bundle
 image not carrying the latest images references.
 
-**Test-FBC PRs** are a special subset of nudge PRs that update `osc-operator-bundle` for
-our test catalog. We use this as a way to control when a test catalog, containing
+**Test-FBC PRs** are a special subset of nudge PRs that update the operator bundle
+image referenced by our test catalogs (`osc-operator-bundle`,
+`trustee-operator-bundle` or `agent-sandbox-bundle`, depending on the product).
+We use this as a way to control when a test catalog, containing
 all expected updates, should be created. It should be merged only when all 
-Mintmaker and Nudge PRs are processed.
+Mintmaker and Nudge PRs of the product are processed.
 Building the test catalog triggers an automated test on the full image set.
 
 Processing this volume of PRs correctly by hand is time-consuming. The queue spans
-seven repositories, PRs arrive continuously, pipelines can fail, and merging in
-the wrong order wastes rebuild capacity.
+twelve repositories across three products (OpenShift Sandboxed Containers,
+Red Hat Build of Trustee, and Agent Sandbox), PRs arrive continuously, pipelines
+can fail, and merging in the wrong order wastes rebuild capacity.
 
 ## The process
 
@@ -49,8 +52,11 @@ Stage 2 — Nudge
       that results from the merge.
     • label ok-to-test / lgtm, merge — same rules as Mintmaker
 
-Stage 3 — Test-FBC   (only when Stage 2 queue is fully drained)
+Stage 3 — Test-FBC   (per product, only when this product's Stage 2 queue
+                      is fully drained)
   Same labelling/merge flow as a solo nudge PR.
+  Products are evaluated independently: a busy or stuck queue in one
+  product does not block the test catalogs of the other products.
 ```
 
 Merge safety is enforced before every merge. The merge is deferred if:
@@ -104,7 +110,7 @@ In order to control its execution for select PRs, we can also use the labels:
 
 | File | Purpose |
 |------|---------|
-| `repos.sh` | Sourced by all scripts. Central registry of the repositories in scope (short name → GitHub URL) and the `repo_to_github()` helper returning the `owner/repo` slug. This is the single place to edit when adding or removing a repository. |
+| `repos.sh` | Sourced by all scripts. Central registry of the repositories in scope (short name → GitHub URL), the product each repository belongs to (`REPO_PRODUCT`), and the bundle component that identifies each product's test-fbc PRs (`PRODUCT_TEST_FBC_BUNDLE`). Also provides the `repo_to_github()` and `product_repos()` helpers. This is the single place to edit when adding or removing a repository or product. |
 
 ### Stage scripts
 
@@ -112,17 +118,17 @@ In order to control its execution for select PRs, we can also use the labels:
 |--------|---------|
 | `process-mintmaker.sh` | Full Mintmaker workflow. Returns a JSON array with the processed PRs status. |
 | `process-nudge.sh` | Full Nudge workflow. Returns a JSON array with the processed PRs status. |
-| `process-test-fbc.sh` | Test-FBC workflow: Performs the validation and merge of our Test-fbc nudge PR, which will trigger a new catalog build, and automated CI run on it. |
+| `process-test-fbc.sh` | Test-FBC workflow: Performs the validation and merge of our Test-fbc nudge PRs, which will trigger a new catalog build, and automated CI run on it. Accepts `--product` to restrict the processing to one product's repositories. |
 
 ### Data collection
 
 | Script | Purpose |
 |--------|---------|
 | `snapshot-prs.sh` | Combines `list-prs.sh` + `get-pr-status.sh` into a single JSON array snapshot. Used by all three stage scripts. |
-| `list-prs.sh` | Lists open Konflux PRs from all repositories, classified as `mintmaker`, `nudge`, or `test-fbc`. |
+| `list-prs.sh` | Lists open Konflux PRs from all repositories, classified as `mintmaker`, `nudge`, or `test-fbc`. The test-fbc classification is per product, driven by `PRODUCT_TEST_FBC_BUNDLE` in `repos.sh`. |
 | `get-pr-status.sh` | Fetches full status for one PR: labels, build check results, pending count, components. |
 | `get-pr-components.sh` | Identifies which components a PR will rebuild by parsing its Konflux check-run names. |
-| `get-nudge-prs.sh` | Finds open nudge PRs (including test-fbc PRs, the only ones rebuilding the osc-test-fbc components) that will rebuild a given component, by filtering the nudge snapshot on the components reported by each PR's status checks (ad-hoc helper, not used by the main pipeline). |
+| `get-nudge-prs.sh` | Finds open nudge PRs (including test-fbc PRs, the only ones rebuilding the test-fbc catalog components) that will rebuild a given component, by filtering the nudge snapshot on the components reported by each PR's status checks (ad-hoc helper, not used by the main pipeline). |
 | `check-pipeline-status.sh` | Queries Tekton (`tkn`) for the latest on-push or on-pull-request pipeline run for a component. |
 | `check-merge-safety.sh` | Combines pipeline status (no running on-push) and GitHub check history (last on-push succeeded) to produce a `safe_to_merge` verdict. |
 
@@ -138,19 +144,27 @@ In order to control its execution for select PRs, we can also use the labels:
 
 | Script | Purpose |
 |--------|---------|
-| `watcher.sh` | Prints a compact status table of all open Mintmaker and Nudge PRs (repo, PR number, type, branch, OK2TEST, LGTM, HOLD, checks, title). Can be used to monitor and troubleshoot the execution of the main scripts |
+| `watcher.sh` | Prints a compact status table of all open Mintmaker, Nudge and Test-FBC PRs (product, repo, PR number, type, branch, OK2TEST, LGTM, HOLD, checks, title). Can be used to monitor and troubleshoot the execution of the main scripts |
 
 ## Repositories in scope
 
-| Short name | GitHub repository |
-|------------|------------------|
-| `osc` | openshift/sandboxed-containers-operator |
-| `kata-containers` | openshift/kata-containers |
-| `cloud-api-adaptor` | openshift/cloud-api-adaptor |
-| `compute-artifacts` | openshift/confidential-compute-artifacts |
-| `podvm-scripts` | confidential-devhub/coco-podvm-scripts |
-| `osc-console-plugin` | openshift/osc-console-plugin |
-| `coco-console-plugin` | openshift/coco-console-plugin |
+| Short name | Product | GitHub repository |
+|------------|---------|------------------|
+| `osc` | OpenShift Sandboxed Containers | openshift/sandboxed-containers-operator |
+| `kata-containers` | OpenShift Sandboxed Containers | openshift/kata-containers |
+| `cloud-api-adaptor` | OpenShift Sandboxed Containers | openshift/cloud-api-adaptor |
+| `compute-artifacts` | OpenShift Sandboxed Containers | openshift/confidential-compute-artifacts |
+| `podvm-scripts` | OpenShift Sandboxed Containers | confidential-devhub/coco-podvm-scripts |
+| `osc-console-plugin` | OpenShift Sandboxed Containers | openshift/osc-console-plugin |
+| `coco-console-plugin` | OpenShift Sandboxed Containers | openshift/coco-console-plugin |
+| `trustee` | Red Hat Build of Trustee | openshift/trustee |
+| `trustee-operator` | Red Hat Build of Trustee | openshift/trustee-operator |
+| `trustee-fbc` | Red Hat Build of Trustee | openshift/trustee-fbc |
+| `trustee-console-plugin` | Red Hat Build of Trustee | openshift/trustee-console-plugin |
+| `agent-sandbox` | Agent Sandbox | openshift/kubernetes-sigs-agent-sandbox |
+
+All three products build in the same Konflux tenant (`ose-osc-tenant` on the
+build cluster), so a single `tkn` configuration serves the whole process.
 
 ## Usage
 
@@ -158,7 +172,8 @@ In order to control its execution for select PRs, we can also use the labels:
 
 - `gh` (GitHub CLI) authenticated with write access to all repositories above
 - `jq`
-- `tkn` (Tekton CLI) with access to the `ose-osc-tenant` namespace on the build cluster
+- `tkn` (Tekton CLI) with access to the `ose-osc-tenant` namespace on the build
+  cluster (shared by all three products)
 
 > **TODO**: at this time, both `gh` and `tkn` rely on the user's credentials.
 > We need to modify the scripts to use a separate GitHub and Konflux service account.
@@ -204,6 +219,9 @@ Each script is self-contained and can be called directly:
 
 # Snapshot of all Nudge PRs with status
 ./snapshot-prs.sh --nudge
+
+# Run the test-fbc workflow for a single product
+./process-test-fbc.sh --product trustee
 
 # Check whether merging a component is safe right now
 ./check-merge-safety.sh --components osc-operator --repo openshift/sandboxed-containers-operator --branch devel

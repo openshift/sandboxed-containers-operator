@@ -1,8 +1,8 @@
 #!/bin/bash
-# Discover Mintmaker or Nudge PRs and fetch their status in one pass.
+# Discover Mintmaker, Nudge or Test-FBC PRs and fetch their status in one pass.
 # Combines list-prs.sh + get-pr-status.sh into a single snapshot.
 #
-# Usage: ./snapshot-prs.sh --mintmaker|--nudge [--repo REPO_NAME]
+# Usage: ./snapshot-prs.sh --mintmaker|--nudge|--test-fbc [--repo REPO_NAME] [--product PRODUCT_NAME]
 #
 # Output: JSON array of PR status objects:
 #   [{repo, pr, title, head_sha, components, build_checks_passed,
@@ -15,6 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PR_TYPE=""
 REPO_FILTER=""
+PRODUCT_FILTER=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -26,19 +27,23 @@ while [[ $# -gt 0 ]]; do
             REPO_FILTER="--repo $2"
             shift 2
             ;;
+        --product)
+            PRODUCT_FILTER="--product $2"
+            shift 2
+            ;;
         *)
-            echo "Usage: $0 --mintmaker|--nudge [--repo REPO_NAME]" >&2
+            echo "Usage: $0 --mintmaker|--nudge|--test-fbc [--repo REPO_NAME] [--product PRODUCT_NAME]" >&2
             exit 1
             ;;
     esac
 done
 
 if [[ -z "$PR_TYPE" ]]; then
-    echo "Usage: $0 --mintmaker|--nudge|--test-fbc [--repo REPO_NAME]" >&2
+    echo "Usage: $0 --mintmaker|--nudge|--test-fbc [--repo REPO_NAME] [--product PRODUCT_NAME]" >&2
     exit 1
 fi
 
-prs=$("$SCRIPT_DIR/list-prs.sh" "$PR_TYPE" $REPO_FILTER)
+prs=$("$SCRIPT_DIR/list-prs.sh" "$PR_TYPE" $REPO_FILTER $PRODUCT_FILTER)
 
 snapshot='[]'
 status_err=$(mktemp)

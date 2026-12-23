@@ -11,8 +11,11 @@
 #    skips PRs whose source component is still being rebuilt by an open Mintmaker PR,
 #    so both stages run every pass and nudge applies its own per-component blocking.
 #
-# 3. If the nudge queue is fully drained (all arrays empty) AND no nudges were merged
-#    this run, run process-test-fbc.sh to process osc-operator-bundle test PRs.
+# 3. For each product whose nudge queue is fully drained (all arrays empty) AND
+#    no nudges of this product were merged this run, run process-test-fbc.sh to
+#    process its test-catalog PRs. Products are evaluated independently, so a
+#    busy or stuck queue in one product does not block the test catalogs of
+#    the others.
 #
 # The script captures JSON output from each stage and formats it into a markdown report
 # that is saved as Konflux-PR-report-YYYYMMDD-HHMMSS.md
@@ -44,12 +47,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Temporary files to hold JSON results
-MINTMAKER_RESULT=$(mktemp)
-NUDGE_RESULT=$(mktemp)
-TESTFBC_RESULT=$(mktemp)
+# Temporary directory to hold JSON results
+RESULTS_DIR=$(mktemp -d)
+trap 'rm -rf "$RESULTS_DIR"' EXIT
 
-trap "rm -f $MINTMAKER_RESULT $NUDGE_RESULT $TESTFBC_RESULT" EXIT
+MINTMAKER_RESULT="$RESULTS_DIR/mintmaker.json"
+NUDGE_RESULT="$RESULTS_DIR/nudge.json"
+TESTFBC_RESULT="$RESULTS_DIR/test-fbc.json"
 
 # Build script arguments
 SCRIPT_ARGS=""
@@ -65,22 +69,40 @@ echo "Running mintmaker..." >&2
 echo "Running nudge..." >&2
 "$SCRIPT_DIR/process-nudge.sh" $SCRIPT_ARGS > "$NUDGE_RESULT"
 
-# Check if nudge queues are fully drained (held PRs excluded — they don't block)
-NUDGE_LABELLED=$(jq '.labelled | length' "$NUDGE_RESULT")
-NUDGE_MERGED=$(jq '.merged | length' "$NUDGE_RESULT")
-NUDGE_HELD_BACK=$(jq '.held_back | length' "$NUDGE_RESULT")
-NUDGE_SKIPPED=$(jq '.skipped | length' "$NUDGE_RESULT")
+# Step 3: for each product whose nudge queue is fully drained (held PRs
+# excluded — they don't block), run test-fbc for this product only.
+# In normal mode: only run if no nudge of this product was merged this run
+# (to avoid merging while on-push pipelines are still running).
+# In dry-run: merged PRs are hypothetical, so only the queue emptiness matters.
+tfbc_files=()
+for product in $(printf '%s\n' "${!PRODUCT_TEST_FBC_BUNDLE[@]}" | sort); do
+  product_repos_json=$(product_repos "$product" | jq -R . | jq -s .)
 
-NUDGE_TOTAL=$((NUDGE_LABELLED + NUDGE_MERGED + NUDGE_HELD_BACK + NUDGE_SKIPPED))
+  nudge_total=$(jq --argjson repos "$product_repos_json" '
+      [.labelled[], .merged[], .held_back[], .skipped[] |
+       select(.repo as $r | $repos | index($r))] | length' "$NUDGE_RESULT")
+  nudge_merged=$(jq --argjson repos "$product_repos_json" '
+      [.merged[] | select(.repo as $r | $repos | index($r))] | length' "$NUDGE_RESULT")
 
-# Step 3: If nudge queue is empty, run test-fbc
-# In normal mode: only run if nothing was merged (to avoid pending on-push pipelines)
-# In dry-run: always run if queue would be empty
-if [ $NUDGE_TOTAL -eq 0 ]; then
-  if [ "$DRY_RUN" = true ] || [ "$NUDGE_MERGED" -eq 0 ]; then
-    echo "Nudge queue is empty, running test-fbc..." >&2
-    "$SCRIPT_DIR/process-test-fbc.sh" $SCRIPT_ARGS > "$TESTFBC_RESULT"
+  if [ "$nudge_total" -eq 0 ] && { [ "$DRY_RUN" = true ] || [ "$nudge_merged" -eq 0 ]; }; then
+    echo "Nudge queue for '$product' is empty, running test-fbc..." >&2
+    tfbc_file="$RESULTS_DIR/test-fbc-$product.json"
+    "$SCRIPT_DIR/process-test-fbc.sh" $SCRIPT_ARGS --product "$product" > "$tfbc_file"
+    tfbc_files+=("$tfbc_file")
+  else
+    echo "Nudge queue for '$product' is not empty, skipping test-fbc." >&2
   fi
+done
+
+# Merge the per-product results into a single file for the report.
+# Each product has its own repositories, so the PR sets are disjoint and a
+# simple concatenation of the arrays cannot produce duplicates.
+if [ ${#tfbc_files[@]} -gt 0 ]; then
+  jq -s '
+      {labelled: [.[].labelled[]],
+       merged:   [.[].merged[]],
+       skipped:  [.[].skipped[]],
+       held:     [.[].held[]]}' "${tfbc_files[@]}" > "$TESTFBC_RESULT"
 fi
 
 format_pr_row() {
@@ -91,10 +113,13 @@ format_pr_row() {
   local reason="${5:-}"
   # Shorten check names in reason strings:
   #   - Strip the "Red Hat Konflux / " prefix from all check names
-  #   - Collapse enterprise-contract check names to "conforma (component)"
+  #   - Collapse enterprise-contract check names to "conforma (component)".
+  #     The check name embeds the Konflux application name
+  #     (openshift-sandboxed-containers, trustee, agent-sandbox-fbc-4-21,
+  #     osc-test-catalog, ...), which differs per product and component.
   reason=$(echo "$reason" | sed -E \
     -e 's|Red Hat Konflux / ||g' \
-    -e 's|openshift-sandboxed-containers-enterprise-contract[^ /]* / ([^ ,]+)|conforma (\1)|g')
+    -e 's|[a-z0-9-]+-enterprise-contract[^ /]* / ([^ ,]+)|conforma (\1)|g')
 
   local url="${REPOS[$repo]:-}"
   local link
