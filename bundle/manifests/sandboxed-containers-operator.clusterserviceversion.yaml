@@ -502,7 +502,7 @@ spec:
                 - name: PEERPODS_NAMESPACE
                   value: openshift-sandboxed-containers-operator
                 - name: RELATED_IMAGE_KATA_DAEMONSET
-                  value: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:1ef27b3ba0675b4a70a1952b513274a167ddfe850aa1b301123f1aad2ffb8428
+                  value: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:b0788bada75ceffa8368bfc4324594a7661c263393f5d0003a4a276a80f48754
                 - name: RELATED_IMAGE_KATA_MONITOR
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:4b6a58756779a6396d7cc82e950ce19574a143b72e9fb719079e1570b212cabe
                 - name: RELATED_IMAGE_CAA
@@ -658,7 +658,7 @@ spec:
   provider:
     name: Red Hat
   relatedImages:
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:1ef27b3ba0675b4a70a1952b513274a167ddfe850aa1b301123f1aad2ffb8428
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-daemonset-rhel9@sha256:b0788bada75ceffa8368bfc4324594a7661c263393f5d0003a4a276a80f48754
     name: kata-daemonset
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-monitor-rhel9@sha256:4b6a58756779a6396d7cc82e950ce19574a143b72e9fb719079e1570b212cabe
     name: kata-monitor
