@@ -522,7 +522,7 @@ spec:
                 - name: RELATED_IMAGE_STORAGE_HELPER
                   value: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:ccc0c222e98b0af87d2ab5b2a6f2b9914607240c78d0ee01ba26cca35ec84d8b
                 - name: RELATED_IMAGE_OSC_CONSOLE_PLUGIN
-                  value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:415378dfb352b72854c82302ce85bb0faaf64da687655032e759abe7eb87c07b
+                  value: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:6ad5d46ce8cd0e5687b9cd5e6dcd9f03e0638e82bf347aa412710ce7304802d9
                 - name: RELATED_IMAGE_COCO_CONSOLE_PLUGIN
                   value: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:91ebf759a7b386a185922d50dcac421e596a81a975445586367e5a7af7613d23
                 envFrom:
@@ -678,7 +678,7 @@ spec:
     name: must-gather
   - image: registry.redhat.io/openshift-sandboxed-containers/osc-storage-helper@sha256:ccc0c222e98b0af87d2ab5b2a6f2b9914607240c78d0ee01ba26cca35ec84d8b
     name: storage-helper
-  - image: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:415378dfb352b72854c82302ce85bb0faaf64da687655032e759abe7eb87c07b
+  - image: registry.redhat.io/openshift-sandboxed-containers/osc-console-plugin-rhel9@sha256:6ad5d46ce8cd0e5687b9cd5e6dcd9f03e0638e82bf347aa412710ce7304802d9
     name: osc-console-plugin
   - image: registry.redhat.io/openshift-sandboxed-containers/coco-console-plugin-rhel9@sha256:91ebf759a7b386a185922d50dcac421e596a81a975445586367e5a7af7613d23
     name: coco-console-plugin
