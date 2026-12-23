@@ -1,17 +1,13 @@
-# permissions for end users to edit kataconfigs.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: kataconfig-editor-role
+  creationTimestamp: null
+  name: openshift-sandboxed-containers-kataconfig-admin
 rules:
 - apiGroups:
   - kataconfiguration.openshift.io
-  - peerpodconfiguration.confidentialcontainers.org
-  - confidentialcontainers.org
   resources:
   - kataconfigs
-  - peerpodconfigs
-  - peerpods
   verbs:
   - create
   - delete
@@ -22,11 +18,7 @@ rules:
   - watch
 - apiGroups:
   - kataconfiguration.openshift.io
-  - peerpodconfiguration.confidentialcontainers.org
-  - confidentialcontainers.org
   resources:
   - kataconfigs/status
-  - peerpodconfigs/status
-  - peerpods/status
   verbs:
   - get

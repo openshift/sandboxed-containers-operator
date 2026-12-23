@@ -20,3 +20,5 @@ resources:
 # the following is custom rbac manifests required for
 # cloud-api-adaptor when peerpod-ctrl is used
 - caa_rbac.yaml
+# User-facing roles for the operator's APIs.
+- user_roles.yaml

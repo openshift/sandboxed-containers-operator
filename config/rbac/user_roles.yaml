@@ -1,0 +1,100 @@
+# User-facing ClusterRoles for the OpenShift sandboxed containers APIs.
+#
+# The operator ships explicit roles for its APIs so that access is defined
+# by the operator rather than by roles generated at install time.
+#
+# - Escalating roles (*-admin) carry no aggregation labels: cluster
+#   administrators bind them explicitly.
+# - Only read-only roles for namespaced APIs are aggregated.
+---
+# Escalating, cluster-scoped: KataConfig installs the Kata runtime on nodes
+# (MachineConfig, node labels, RuntimeClass) and can enable peer pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openshift-sandboxed-containers-kataconfig-admin
+rules:
+- apiGroups:
+  - kataconfiguration.openshift.io
+  resources:
+  - kataconfigs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - kataconfiguration.openshift.io
+  resources:
+  - kataconfigs/status
+  verbs:
+  - get
+---
+# Read-only, cluster-scoped. Aggregation labels have no effect on
+# cluster-scoped resources, so bind it with a ClusterRoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openshift-sandboxed-containers-kataconfig-viewer
+rules:
+- apiGroups:
+  - kataconfiguration.openshift.io
+  resources:
+  - kataconfigs
+  - kataconfigs/status
+  verbs:
+  - get
+  - list
+  - watch
+---
+# Escalating, namespaced: a PeerPod drives the lifecycle of a cloud VM that
+# the operator manages with its own cloud credentials. PeerPods are authored
+# by the operator only; this role is for administrators who delegate
+# troubleshooting such as removing a stuck PeerPod.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openshift-sandboxed-containers-peerpod-admin
+rules:
+- apiGroups:
+  - confidentialcontainers.org
+  resources:
+  - peerpods
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - confidentialcontainers.org
+  resources:
+  - peerpods/status
+  verbs:
+  - get
+---
+# Read-only, namespaced, non-escalating: a PeerPod exposes only the cloud
+# provider name and the VM instance ID. Aggregated into "view", and through
+# it into "edit" and "admin", so namespace users keep the read access they
+# have today.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openshift-sandboxed-containers-peerpod-viewer
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+- apiGroups:
+  - confidentialcontainers.org
+  resources:
+  - peerpods
+  - peerpods/status
+  verbs:
+  - get
+  - list
+  - watch
