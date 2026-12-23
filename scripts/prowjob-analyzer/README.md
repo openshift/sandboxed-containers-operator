@@ -17,7 +17,7 @@ The Prow Job Analyzer provides comprehensive analysis of Prow job runs, extracti
 - **Status Determination**: Accurately determines if a job passed, failed, timed out, or encountered errors
 - **Start Time**: The human-readable report always shows the job's start time as `Started`, or `unknown` when it is unavailable
 - **Failed Step Detection**: Identifies which actual Prow step(s) failed by checking each step's finished.json
-- **Per-Category Result Breakdown**: Independent SUCCESS/FAILURE status for `infra`, `overall`, `smoke`, and each testsuites-chain suite (today: `osc`/`kata-upstream`/`caa`) -- e.g. a passing `osc` suite is reported as such even when `smoke` or another suite failed. When `infra` itself fails, `overall`/`smoke`/every suite are reported as `skipped` rather than independently evaluated, since ci-operator skips the test:-phase gate (and the post:-phase testsuites chain doesn't produce a meaningful result either) whenever the pre: phase fails. A suite whose own test code fails to *compile* (not a real test failure) is reported as `TEST_BUG` instead of `FAILURE`; `overall` treats that like a skipped suite and reports `SUCCESS` for a confirmed sibling pass, `skipped` if all suites were skipped or `TEST_BUG`, or `unknown` if results are incomplete (see [Test-code build failures never report FAILURE](#test-code-build-failures-never-report-failure)). Available as a fixed-layout CSV column block, a `result_categories` JSON key, and a markdown "Result Categories" section (see [CSV Reports](#csv-reports)/[JSON Reports](#json-reports) below)
+- **Per-Category Result Breakdown**: Independent results for combined `infra`, `cluster_install`, `OSC_CI_steps`, `overall`, `smoke`, and each testsuites-chain suite (today: `osc`/`kata-upstream`/`caa`). When pre-test infrastructure fails, `overall`, `smoke`, and suites are `skipped`. A suite whose own test code fails to compile is reported as `TEST_BUG`, not `FAILURE` (see [Test-code build failures never report FAILURE](#test-code-build-failures-never-report-failure)). Results appear in CSV, JSON, and markdown.
 - **Test Summary**: Lists failing tests if tests executed
 - **Multiple Output Formats**: Generates human-readable markdown, machine-parsable JSON, and CSV reports
 - **In-Progress Job Handling**: Can wait for running jobs to complete before analysis
@@ -149,6 +149,20 @@ Konflux will create a build and run the tests in [osc-test-catalog-integration](
 Click on the one you want, go to its **Logs** and select *Download all task logs*. This will create a file called osc-test-catalog-integration-XXXX.log.  We'll call this the `konflux test log`.  It contains multiple test runs and the prowjob URLS for each that need to be fed to `dig.py`.
 
 We will use `dig.py` to create a .csv file with all the tests and an initial RCA.  This can be imported into a spreadsheet.
+
+Before importing headerless rows into an existing 45-column sheet, back it up
+and migrate its layout:
+
+1. Insert two columns before the old `infra_time` column P. Name the new
+   columns P and Q `cluster_install_status` and `OSC_CI_steps_status`.
+   Without this change, those status values land under the old `infra_time`
+   and `infra_failed_steps` headers.
+2. Append ten columns after the existing detail block: five fields each for
+   `cluster_install` and `OSC_CI_steps`, in `time`, `failed_steps`,
+   `primary_pattern`, `confidence`, `root_cause` order. Update the headers to
+   match a newly generated CSV.
+3. Update and verify formulas or imports that reference the shifted columns.
+   Existing rows have no values for the new categories; do not infer them.
 
 ```bash
 cd scripts/prowjob-analyzer
@@ -324,7 +338,7 @@ You can also run the dig scripts directly:
 The default output is a comprehensive markdown report including:
 
 - **Job Status**: Overall success/failure with emoji indicators
-- **Result Categories**: Fixed-layout dashboard -- one line per category (`infra`/`overall`/`smoke`/each testsuites-chain suite), always all of them, whether they passed, failed, didn't run, or were skipped (because `infra` itself failed, or because the suite was disabled/self-skipped -- see "Skipped suites never report SUCCESS" below), mirroring the CSV/JSON `result_categories` breakdown
+- **Result Categories**: Fixed-layout dashboard -- one line per category (`infra`/`overall`/`smoke`/each testsuites-chain suite/`cluster_install`/`OSC_CI_steps`), including skipped and unavailable results, mirroring the CSV/JSON `result_categories` breakdown
 - **Job Overview**: Job name, build ID, duration, trigger source
 - **Environment**: Provider, OCP version, workload type, Kata RPM version, build information
 - **Test Results**: Total, passed, failed, and skipped test counts with categorized failure breakdown
@@ -370,25 +384,21 @@ column per result category, `SUCCESS`/`FAILURE`/`TEST_BUG`/`not run`/
 FAILURE](#test-code-build-failures-never-report-failure) for `TEST_BUG`)
 followed by a fixed **detail block** (five columns per category:
 `<category>_time`/`_failed_steps`/`_primary_pattern`/`_confidence`/
-`_root_cause`), covering **infra** (everything outside the testsuites chain,
-excluding post-chain housekeeping), **overall** (the analyzer's test verdict),
-**smoke** (the `testsuites-gate` step), and one block per
-testsuites-chain suite (today: **osc**, **kata-upstream**, **caa**):
+`_root_cause`). Categories are `infra` (combined pre-test infrastructure),
+`overall`, `smoke` (test-phase sanity and gate), suite categories (`osc`,
+`kata_upstream`, `caa`), `cluster_install`, and `OSC_CI_steps`, in that order.
+There are 57 columns today. Adding the two statuses shifts the detail block;
+consumers must read columns by header rather than position.
 
-| Col | Name | Col | Name |
-|---|---|---|---|
-| J | `infra_status` | P | `infra_time` |
-| K | `overall_status` | Q | `infra_failed_steps` |
-| L | `smoke_status` | R | `infra_primary_pattern` |
-| M | `osc_status` | S | `infra_confidence` |
-| N | `kata_upstream_status` | T | `infra_root_cause` |
-| O | `caa_status` | U-Y | `overall_*` (same 5 fields) |
-| | | Z-AD | `smoke_*` |
-| | | AE-AI | `osc_*` |
-| | | AJ-AN | `kata_upstream_*` |
-| | | AO-AS | `caa_*` |
+The split uses recognized cluster-provisioning step names, including OSC-owned
+provisioning refs. Other pre-test steps are `OSC_CI_steps`, including direct
+refs and inline steps; it does not require the shared OSC pre chain. The
+sanity and gate start timestamps bound the test phase where available.
+Artifacts do not always identify phases, so unfamiliar provisioning names or
+missing timestamps can make the split uncertain; inspect step artifacts
+before drawing conclusions. `infra` retains the combined result.
 
-45 columns total today. `not run` appears only in a status cell, when that
+`not run` appears only in a status cell, when that
 category's step(s) never existed for this job at all (e.g. the variant
 couldn't be determined), as distinct from `skipped` below; detail cells are
 blank unless the category is `FAILURE` or `TEST_BUG` (`<category>_time` is
@@ -418,14 +428,14 @@ therefore writes no step artifacts, a matching terminal ci-operator failure
 summary identifies the failed step and reports the observed pending, sandbox,
 or image-pull problem in the existing `infra_*` fields.
 
-**When `infra_status` is `FAILURE`, every other category's status is
-`skipped`** (`overall`, `smoke`, and every suite) rather than each one's own
+**When `infra_status` is `FAILURE`, `overall`, `smoke`, and every suite are
+`skipped`** rather than each one's own
 independent result: ci-operator skips the test:-phase gate step whenever the
 pre: phase fails, and the post:-phase testsuites chain doesn't produce a
 meaningful result either in that case, so there's no point reporting
 (or scanning build-logs for) whatever each one's own `finished.json` happens
-to say. All detail cells for a `skipped` category are blank, the same as
-`not run`.
+to say. `cluster_install` and `OSC_CI_steps` retain their independent results.
+All detail cells for a `skipped` category are blank, the same as `not run`.
 
 #### Skipped suites never report SUCCESS
 
@@ -526,7 +536,9 @@ Both scripts support `--json` flag for structured output suitable for automation
     "smoke":         {"...": "..."},
     "osc":           {"...": "..."},
     "kata_upstream": {"...": "..."},
-    "caa":           {"...": "..."}
+    "caa":           {"...": "..."},
+    "cluster_install": {"...": "..."},
+    "OSC_CI_steps":  {"...": "..."}
   },
   "artifacts": {...}
 }
@@ -536,10 +548,10 @@ Both scripts support `--json` flag for structured output suitable for automation
 per-category breakdown -- the CSV's J-onward columns and the markdown
 report's "Result Categories" section are both just different renderings of
 this same dict. Its keys are always in this fixed order (`infra`,
-`overall`, `smoke`, then one entry per testsuites-chain suite), regardless
+`overall`, `smoke`, one entry per testsuites-chain suite, `cluster_install`,
+and `OSC_CI_steps`), regardless
 of which categories passed, failed, or didn't run for a given job. A future
-testsuites-chain suite shows up here as an additional sibling key
-automatically -- no JSON schema version bump needed.
+testsuites-chain suite shows up before the two pre-test split categories.
 
 **dig_failed_tests_report.py JSON:**
 ```json

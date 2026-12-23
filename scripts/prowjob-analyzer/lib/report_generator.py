@@ -174,7 +174,7 @@ def generate_result_categories_section(result_categories: Optional[Dict]) -> str
     """
     Fixed-layout, quick-scan dashboard: one line per entry in
     ``report_data['result_categories']`` (``infra``/``overall``/``smoke``,
-    then every testsuites-chain suite), in that dict's own fixed canonical
+    every testsuites-chain suite, and the two pre-test categories), in that dict's own fixed canonical
     order, every single time -- including categories that passed or are
     "not run", not just the failing ones (see the prowjob-analyzer plan,
     §6.2). A pure rendering of that one dict -- computes nothing of its own
