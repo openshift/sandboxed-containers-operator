@@ -50,9 +50,9 @@ RUN GOSUMDB=off GOBIN=/usr/local/bin go install github.com/mikefarah/yq/v4 && \
     ln -s /usr/local/bin/oc /usr/local/bin/kubectl
 
 # Install Azure CLI from prefetched pip packages
-RUN if [ -d "/cachi2/output/deps/pip" ]; then \
+RUN if [ -d "/prefetch/output/deps/pip" ]; then \
         echo "Installing Azure CLI from prefetched packages..." && \
-        pip3 install --no-index --find-links /cachi2/output/deps/pip --require-hashes -r /tmp/tools/azure-cli-pip.txt && \
+        pip3 install --no-index --find-links /prefetch/output/deps/pip --require-hashes -r /tmp/tools/azure-cli-pip.txt && \
         echo "Azure CLI installed successfully from prefetched packages"; \
     else \
         echo "Installing Azure CLI from pip packages..."; \
