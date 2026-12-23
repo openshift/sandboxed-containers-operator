@@ -84,6 +84,14 @@ type ConsolePluginReconciler struct {
 	ImageEnvVar       string
 	OperatorCSVPrefix string
 
+	// CSVAPIServed reports whether the cluster serves the OLMv0
+	// ClusterServiceVersion API. When it does not, the CSV watch is not
+	// registered: its informer would be created from the manager's default
+	// cluster-wide cache, because the namespace-scoped cache entry is omitted
+	// on those clusters. findOperatorCSV still works, since an unstructured
+	// list bypasses the cache and reads live.
+	CSVAPIServed bool
+
 	namespace string
 	log       logr.Logger
 }
@@ -477,7 +485,7 @@ func (r *ConsolePluginReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return obj.GetNamespace() == r.namespace && strings.HasPrefix(obj.GetName(), r.OperatorCSVPrefix)
 	})
 
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		Named("consoleplugin-"+r.PluginName).
 		WatchesRawSource(source.Channel(ch, &handler.EnqueueRequestForObject{})).
 		Watches(&consolev1.ConsolePlugin{}, mapToRequest, builder.WithPredicates(nameFilter)).
@@ -489,9 +497,15 @@ func (r *ConsolePluginReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// Console spec changes are how an administrator enables or disables the
 		// plugin; GenerationChangedPredicate skips the frequent status updates.
 		Watches(&operatorv1.Console{}, mapToRequest, builder.WithPredicates(clusterFilter, predicate.GenerationChangedPredicate{})).
-		Watches(&corev1.Secret{}, mapToRequest, builder.WithPredicates(certFilter)).
-		Watches(csvObj, mapToRequest, builder.WithPredicates(csvFilter)).
-		Complete(r)
+		Watches(&corev1.Secret{}, mapToRequest, builder.WithPredicates(certFilter))
+
+	if r.CSVAPIServed {
+		b = b.Watches(csvObj, mapToRequest, builder.WithPredicates(csvFilter))
+	} else {
+		r.log.Info("ClusterServiceVersion API is not served, not watching CSVs")
+	}
+
+	return b.Complete(r)
 }
 
 // --- labels ---

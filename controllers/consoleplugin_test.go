@@ -7,9 +7,12 @@ import (
 
 	"github.com/go-logr/logr"
 	configv1 "github.com/openshift/api/config/v1"
+	consolev1 "github.com/openshift/api/console/v1"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -17,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 func newConsolePluginTestReconciler(t *testing.T, objs ...client.Object) (*ConsolePluginReconciler, client.Client) {
@@ -33,6 +38,12 @@ func newConsolePluginTestReconciler(t *testing.T, objs ...client.Object) (*Conso
 		t.Fatal(err)
 	}
 	if err := networkingv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := consolev1.Install(scheme); err != nil {
 		t.Fatal(err)
 	}
 
@@ -703,5 +714,94 @@ func TestOperatorUninstallInProgress(t *testing.T) {
 				t.Errorf("operatorUninstallInProgress = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The console plugin controllers are registered on OpenShift 4.22 and later
+// whether or not the cluster serves the OLMv0 ClusterServiceVersion API, so
+// reconciliation has to work without it. findOperatorCSV then fails, ownership
+// is skipped, and every operand must still be created. The fake client has no
+// ClusterServiceVersion kind in its scheme, which is how a cluster that does
+// not serve the API behaves for an unstructured list.
+func TestReconcileWithoutCSVAPICreatesUnownedOperands(t *testing.T) {
+	r, cl := newConsolePluginTestReconciler(t,
+		&configv1.ClusterVersion{
+			ObjectMeta: metav1.ObjectMeta{Name: "version"},
+			Status:     configv1.ClusterVersionStatus{Desired: configv1.Release{Version: "4.22.27"}},
+		},
+		&operatorv1.Console{ObjectMeta: metav1.ObjectMeta{Name: "cluster"}},
+		&configv1.APIServer{ObjectMeta: metav1.ObjectMeta{Name: "cluster"}},
+	)
+	r.OperatorCSVPrefix = "sandboxed-containers-operator"
+	r.ImageEnvVar = "TEST_CONSOLE_PLUGIN_IMAGE"
+	t.Setenv(r.ImageEnvVar, "registry.example.com/plugin:test")
+
+	// The fake client answers an unregistered unstructured kind with an empty
+	// list rather than an error, which would make this test pass vacuously.
+	// A real client fails to find a REST mapping, so reproduce that.
+	withWatch, ok := cl.(client.WithWatch)
+	if !ok {
+		t.Fatalf("expected the fake client to implement client.WithWatch, got %T", cl)
+	}
+	r.Client = interceptor.NewClient(withWatch, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if u, ok := list.(*unstructured.UnstructuredList); ok &&
+				u.GroupVersionKind().Group == "operators.coreos.com" {
+				return &meta.NoKindMatchError{
+					GroupKind:        schema.GroupKind{Group: "operators.coreos.com", Kind: "ClusterServiceVersion"},
+					SearchedVersions: []string{"v1alpha1"},
+				}
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+
+	ctx := context.Background()
+
+	// ensureService requests this from service-ca; Reconcile requeues without
+	// touching the remaining operands until it exists.
+	if err := cl.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: r.PluginName + "-cert", Namespace: r.namespace},
+		Data:       map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")},
+	}); err != nil {
+		t.Fatalf("creating the serving cert secret: %v", err)
+	}
+
+	// Guard the premise: the CSV API really is unavailable to this client.
+	if _, err := r.findOperatorCSV(ctx); err == nil {
+		t.Fatal("expected findOperatorCSV to fail while the CSV API is not served")
+	}
+
+	res, err := r.Reconcile(ctx, reconcile.Request{})
+	if err != nil {
+		t.Fatalf("Reconcile without the CSV API: %v", err)
+	}
+	if res.Requeue || res.RequeueAfter != 0 {
+		t.Fatalf("expected reconciliation to complete, got %+v", res)
+	}
+
+	nsName := client.ObjectKey{Name: r.PluginName, Namespace: r.namespace}
+	operands := []struct {
+		what string
+		key  client.ObjectKey
+		obj  client.Object
+	}{
+		{"Service", nsName, &corev1.Service{}},
+		{"ConfigMap", nsName, &corev1.ConfigMap{}},
+		{"Deployment", nsName, &appsv1.Deployment{}},
+		{"NetworkPolicy", client.ObjectKey{Name: r.networkPolicyName(), Namespace: r.namespace}, &networkingv1.NetworkPolicy{}},
+	}
+	for _, o := range operands {
+		if err := cl.Get(ctx, o.key, o.obj); err != nil {
+			t.Fatalf("%s was not created without the CSV API: %v", o.what, err)
+		}
+		if refs := o.obj.GetOwnerReferences(); len(refs) != 0 {
+			t.Errorf("%s must carry no owner reference when no CSV is found, got %v", o.what, refs)
+		}
+	}
+
+	// Cluster scoped, so it never carries a CSV owner reference anyway.
+	if err := cl.Get(ctx, client.ObjectKey{Name: r.PluginName}, &consolev1.ConsolePlugin{}); err != nil {
+		t.Fatalf("ConsolePlugin CR was not created without the CSV API: %v", err)
 	}
 }

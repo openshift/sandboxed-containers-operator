@@ -38,10 +38,14 @@ import (
 	nodeapi "k8s.io/api/node/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/discovery"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -180,6 +184,90 @@ func main() {
 		{"coco-openshift-console-plugin", "Confidential Containers", "RELATED_IMAGE_COCO_CONSOLE_PLUGIN"},
 	}
 
+	// Cache key for the ClusterServiceVersion watched by the console plugin
+	// controllers (see ConsolePluginReconciler.SetupWithManager). The GVK is
+	// spelled out here rather than shared with that code so the cache scope
+	// remains verifiable by static inspection of this file.
+	csvCacheKey := &unstructured.Unstructured{}
+	csvCacheKey.SetGroupVersionKind(schema.GroupVersionKind{
+		Group:   "operators.coreos.com",
+		Version: "v1alpha1",
+		Kind:    "ClusterServiceVersion",
+	})
+
+	csvServed, err := csvAPIServed(ctx, cfg, csvCacheKey.GroupVersionKind())
+	if err != nil {
+		if ctx.Err() != nil {
+			setupLog.Error(err, "startup cancelled while determining whether the ClusterServiceVersion API is served")
+			os.Exit(1)
+		}
+		// Discovery can fail transiently, for example while the apiserver is
+		// rolling out or an aggregated API is briefly unavailable (503, which
+		// is not IsNotFound). Assume the API is served: keeping the entry
+		// scoped is the safe default, because dropping it would silently
+		// restore the cluster-wide ClusterServiceVersion informer this
+		// scoping exists to prevent. If the API really is absent, building
+		// the cache fails loudly and the manager retries on restart.
+		setupLog.Error(err, "could not determine whether the ClusterServiceVersion API is served, assuming it is")
+		csvServed = true
+	}
+
+	// The controller runtime can end up caching all objects in the cluster and cause OOM.
+	cacheOptions := cache.Options{
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.Secret{}: {
+				// Restrict caching to namespaces where we access secrets
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace: {},
+					"openshift-config":            {}, // for global pull-secrets
+				},
+			},
+			&corev1.ConfigMap{}: {
+				// Same for config maps
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace:           {},
+					controllers.DashboardConfigMapNamespace: {},
+				},
+			},
+			&corev1.Pod{}: {}, // needed by OscMetricsCollector; cluster-wide
+			&appsv1.Deployment{}: {
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace: {},
+				},
+			},
+			&corev1.Service{}: {
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace: {},
+				},
+			},
+			&networkingv1.NetworkPolicy{}: {
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace: {},
+				},
+			},
+			// OLM copies every AllNamespaces CSV into every namespace, so a
+			// cluster-wide CSV informer scales with namespaces x operators and
+			// dwarfs the manager's memory limit. The console plugin controllers
+			// only ever look at CSVs of this operator, which live here.
+			csvCacheKey: {
+				Namespaces: map[string]cache.Config{
+					controllers.OperatorNamespace: {},
+				},
+			},
+		},
+	}
+
+	// Building the cache resolves the REST mapping of every ByObject key, so
+	// leaving this entry in place on a cluster that does not serve the CSV API
+	// would stop the manager from starting. The console plugin controllers are
+	// still registered there, because they are gated on the OpenShift version
+	// alone, so they are told not to watch CSVs: without this entry such a
+	// watch would fall back to the cluster-wide default cache.
+	if !csvServed {
+		setupLog.Info("ClusterServiceVersion API is not served, omitting its cache entry")
+		delete(cacheOptions.ByObject, csvCacheKey)
+	}
+
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
@@ -194,41 +282,7 @@ func main() {
 		}),
 		LeaderElection:   enableLeaderElection,
 		LeaderElectionID: "290f4947.kataconfiguration.openshift.io",
-		// The controller runtime can end up caching all objects in the cluster and cause OOM.
-		Cache: cache.Options{
-			ByObject: map[client.Object]cache.ByObject{
-				&corev1.Secret{}: {
-					// Restrict caching to namespaces where we access secrets
-					Namespaces: map[string]cache.Config{
-						controllers.OperatorNamespace: {},
-						"openshift-config":            {}, // for global pull-secrets
-					},
-				},
-				&corev1.ConfigMap{}: {
-					// Same for config maps
-					Namespaces: map[string]cache.Config{
-						controllers.OperatorNamespace:           {},
-						controllers.DashboardConfigMapNamespace: {},
-					},
-				},
-				&corev1.Pod{}: {}, // needed by OscMetricsCollector; cluster-wide
-				&appsv1.Deployment{}: {
-					Namespaces: map[string]cache.Config{
-						controllers.OperatorNamespace: {},
-					},
-				},
-				&corev1.Service{}: {
-					Namespaces: map[string]cache.Config{
-						controllers.OperatorNamespace: {},
-					},
-				},
-				&networkingv1.NetworkPolicy{}: {
-					Namespaces: map[string]cache.Config{
-						controllers.OperatorNamespace: {},
-					},
-				},
-			},
-		},
+		Cache:            cacheOptions,
 	})
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
@@ -318,6 +372,7 @@ func main() {
 					DisplayName:       cp.displayName,
 					ImageEnvVar:       cp.imageEnvVar,
 					OperatorCSVPrefix: "sandboxed-containers-operator",
+					CSVAPIServed:      csvServed,
 				}).SetupWithManager(mgr); err != nil {
 					setupLog.Error(err, "unable to create controller", "controller", "ConsolePlugin", "plugin", cp.name)
 					os.Exit(1)
@@ -394,6 +449,40 @@ func main() {
 		setupLog.Error(startErr, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// csvAPIServed reports whether the cluster serves the OLMv0 ClusterServiceVersion
+// API. Clusters without it are supported: findOperatorCSV treats a no-match as
+// "not installed by OLMv0", and the console plugin controllers that watch CSVs are
+// only registered on OpenShift 4.22 and later.
+func csvAPIServed(ctx context.Context, cfg *rest.Config, gvk schema.GroupVersionKind) (bool, error) {
+	discoveryClient, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return false, err
+	}
+
+	// DiscoveryClient.ServerResourcesForGroupVersion issues its request with
+	// context.TODO(), so it cannot observe startup cancellation. Perform the
+	// same discovery GET through the REST client with the caller's context.
+	path := "/apis/" + gvk.GroupVersion().String()
+	if gvk.Group == "" {
+		path = "/api/" + gvk.Version
+	}
+
+	resources := &metav1.APIResourceList{}
+	if err := discoveryClient.RESTClient().Get().AbsPath(path).Do(ctx).Into(resources); err != nil {
+		if k8serrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	for _, resource := range resources.APIResources {
+		if resource.Kind == gvk.Kind {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func fixScc(ctx context.Context, mgr manager.Manager) error {
