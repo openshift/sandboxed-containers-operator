@@ -58,6 +58,11 @@ endif
 OPERATOR_SDK_VERSION ?= v1.39.1
 # Image URL to use all building/pushing image targets
 IMG ?= $(IMAGE_TAG_BASE):v$(VERSION)
+# cert-manager manifest used by `make deploy-cert-manager`.
+CERT_MANAGER_MANIFEST ?= https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
+# Time to wait for the KataConfig uninstall finalizer. The uninstall rolls
+# nodes, which can take longer than ten minutes.
+KATACONFIG_DELETE_TIMEOUT ?= 1800s
 # ENVTEST_K8S_VERSION refers to the version of kubebuilder assets to be downloaded by envtest binary.
 ENVTEST_K8S_VERSION = 1.31.0
 
@@ -221,21 +226,48 @@ ifndef ignore-not-found
 endif
 
 .PHONY: install
-install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
+install: kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
 	$(KUSTOMIZE) build config/crd | $(KUBECTL) apply -f -
 
 .PHONY: uninstall
 uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	$(KUSTOMIZE) build config/crd | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 
+.PHONY: deploy-cert-manager
+deploy-cert-manager: ## Install cert-manager, required by the webhook for deployments without OLM.
+	@if $(KUBECTL) get crd certificates.cert-manager.io >/dev/null 2>&1; then \
+		echo "cert-manager already installed, skipping"; \
+	else \
+		$(KUBECTL) apply -f $(CERT_MANAGER_MANIFEST); \
+		$(KUBECTL) -n cert-manager wait --for=condition=Available deployment --all --timeout=300s; \
+	fi
+	@echo "Waiting for the cert-manager webhook CA injection..."
+	@i=0; while [ $$i -lt 60 ]; do \
+		if [ -n "$$($(KUBECTL) get validatingwebhookconfiguration cert-manager-webhook \
+			-o jsonpath='{.webhooks[0].clientConfig.caBundle}' 2>/dev/null)" ]; then \
+			echo "cert-manager webhook is ready"; exit 0; \
+		fi; \
+		i=$$((i+1)); sleep 2; \
+	done; \
+	echo "timed out waiting for the cert-manager webhook"; exit 1
+
 .PHONY: deploy
-deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
-	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
-	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
+deploy: kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config. Requires cert-manager.
+	@$(KUBECTL) get crd certificates.cert-manager.io >/dev/null 2>&1 || { echo "cert-manager is required; run 'make deploy-cert-manager' first"; exit 1; }
+	$(KUSTOMIZE) build config/dev | $(KUBECTL) apply -f -
+	$(KUBECTL) -n openshift-sandboxed-containers-operator set image deployment/controller-manager manager=$(IMG)
+	@if [ -n "$(RELATED_IMAGE_KATA_DAEMONSET)" ]; then \
+		$(KUBECTL) -n openshift-sandboxed-containers-operator set env deployment/controller-manager RELATED_IMAGE_KATA_DAEMONSET=$(RELATED_IMAGE_KATA_DAEMONSET); \
+	fi
+	$(KUBECTL) -n openshift-sandboxed-containers-operator rollout status deployment/controller-manager --timeout=300s
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	$(KUSTOMIZE) build config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+	@if $(KUBECTL) get crd kataconfigs.kataconfiguration.openshift.io >/dev/null 2>&1; then \
+		$(KUBECTL) delete kataconfigs --all --ignore-not-found --timeout=$(KATACONFIG_DELETE_TIMEOUT); \
+	fi
+	$(KUSTOMIZE) build config/dev | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+	-$(KUBECTL) delete consoleplugin osc-openshift-console-plugin coco-openshift-console-plugin --ignore-not-found
 
 ##@ Dependencies
 
