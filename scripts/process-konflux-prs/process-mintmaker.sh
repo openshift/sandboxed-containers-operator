@@ -283,6 +283,57 @@ while IFS= read -r pr; do
         reason="${pending} check(s) still pending"
     elif [ "$build_ok" = "false" ]; then
         reason="build checks failed: ${build_names}"
+
+        # A failed build on a Mintmaker PR is often a stale RPM lockfile
+        # after a base image update. Attempt the automated fix: it
+        # re-validates all its safety conditions (single bot commit, RPM
+        # install error in the failing task logs, rpm-prefetched
+        # component) and only pushes a lockfile update commit when they
+        # all hold.
+        fix_components=$(echo "$pr" | jq -r '[.build_checks_failed[]? |
+            sub("Red Hat Konflux / "; "") |
+            sub("-on-pull-request.*"; "")] | unique | .[]')
+        if [ -n "$fix_components" ]; then
+            fix_args=()
+            for c in $fix_components; do
+                fix_args+=(--component "$c")
+            done
+            [ "$DRY_RUN" = true ] && fix_args+=(--dry-run)
+
+            # </dev/null: keep the loop's stdin safe from anything the
+            # helper, or the tools it runs (podman -i), might read.
+            # stderr flows through so API/parse errors surface in the run log.
+            fix_result=$("$SCRIPT_DIR/fix-rpm-lockfile.sh" \
+                    --repo "$repo" --pr "$num" "${fix_args[@]}" \
+                    </dev/null) || \
+                fix_result='{"status":"error","reason":"fixer invocation failed"}'
+            if ! echo "$fix_result" | jq -e '.status' >/dev/null 2>&1; then
+                fix_result='{"status":"error","reason":"fixer produced no JSON output"}'
+            fi
+
+            fix_status=$(echo "$fix_result" | jq -r '.status')
+            fix_reason=$(echo "$fix_result" | jq -r '.reason')
+
+            case "$fix_status" in
+                fix-pushed)
+                    short_sha=$(echo "$fix_result" | jq -r '.pushed_sha // ""' | cut -c1-12)
+                    reason="RPM lockfile auto-fix pushed (commit ${short_sha}); waiting for rebuild"
+                    ;;
+                fix-needed)
+                    reason="build checks failed: ${build_names} — RPM lockfile fix would be applied (dry-run)"
+                    ;;
+                no-credentials)
+                    reason="build checks failed: ${build_names} — RPM fix skipped: credentials not configured"
+                    ;;
+                not-applicable|no-rpm-failure|not-a-base-image-update)
+                    ;; # common, uninformative cases: keep the plain reason
+                *)
+                    reason="build checks failed: ${build_names} — RPM fix: ${fix_status}: ${fix_reason}"
+                    ;;
+            esac
+
+            pr=$(echo "$pr" | jq --argjson f "$fix_result" '. + {_fix: $f}')
+        fi
     elif [ "$other_n" -gt 0 ]; then
         reason="developer verification needed — other checks failed: ${other_names}"
     else
