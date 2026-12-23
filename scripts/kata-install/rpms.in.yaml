@@ -5,4 +5,4 @@ arches:
   - x86_64
   - s390x
 context:
-  image: registry.access.redhat.com/ubi9/skopeo:9.9-1796913976
+  image: registry.access.redhat.com/ubi9/skopeo:9.9-1797957347

@@ -60,13 +60,13 @@ arches:
     name: golang-src
     evr: 1.27.5-1.el9_9
     sourcerpm: golang-1.27.5-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.s390x.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/k/kernel-headers-5.14.0-741.38.1.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
-    size: 2854521
-    checksum: sha256:172c5ccbcb410eb25a5210bacd7c08dd4734bb66d3c53b40e4ecd89cc3306ced
+    size: 2860913
+    checksum: sha256:f0e79cf3168837f29dbbb4b4083e8510e4d8abcced11fec1a57002fc9305dd96
     name: kernel-headers
-    evr: 5.14.0-741.37.1.el9_9
-    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
+    evr: 5.14.0-741.38.1.el9_9
+    sourcerpm: kernel-5.14.0-741.38.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/appstream/os/Packages/l/libasan-11.5.0-17.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-appstream-rpms
     size: 413986
@@ -130,34 +130,6 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-2.34-290.el9_9.3.s390x.rpm
-    repoid: ubi-9-for-s390x-baseos-rpms
-    size: 1791087
-    checksum: sha256:6a9a94d4b719060bb01b2e61b0ec357369480e803423050716e30e807d31f65d
-    name: glibc
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-common-2.34-290.el9_9.3.s390x.rpm
-    repoid: ubi-9-for-s390x-baseos-rpms
-    size: 325917
-    checksum: sha256:a2354dc6e6cc804544fee9576e62dbdb151f39cf6b328dcfe7fb433865683ee4
-    name: glibc-common
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-langpack-en-2.34-290.el9_9.3.s390x.rpm
-    repoid: ubi-9-for-s390x-baseos-rpms
-    size: 634536
-    checksum: sha256:f2af04721e33dc2b468ce0f931a1ce3cd4c2cc0db1a720487d402b918c14373e
-    name: glibc-langpack-en
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/g/glibc-minimal-langpack-2.34-290.el9_9.3.s390x.rpm
-    repoid: ubi-9-for-s390x-baseos-rpms
-    size: 30201
-    checksum: sha256:3b3f893e6453dc67b51e2ff8db7b2c7840f981400b45941198bce5d6d83e7bc8
-    name: glibc-minimal-langpack
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/s390x/baseos/os/Packages/l/libatomic-11.5.0-17.el9_9.s390x.rpm
     repoid: ubi-9-for-s390x-baseos-rpms
     size: 26347
@@ -326,13 +298,13 @@ arches:
     name: golang-src
     evr: 1.27.5-1.el9_9
     sourcerpm: golang-1.27.5-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.37.1.el9_9.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/k/kernel-headers-5.14.0-741.38.1.el9_9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
-    size: 2863789
-    checksum: sha256:eec874a5fb77d3359dc21c02a5f1934b06bc1e93229370d29ce7f53f4070b6c4
+    size: 2870113
+    checksum: sha256:c3f75624ea4d69e64f48c68d12e87b415d53e504e0b20d2c4e184bc761a5c79e
     name: kernel-headers
-    evr: 5.14.0-741.37.1.el9_9
-    sourcerpm: kernel-5.14.0-741.37.1.el9_9.src.rpm
+    evr: 5.14.0-741.38.1.el9_9
+    sourcerpm: kernel-5.14.0-741.38.1.el9_9.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/l/libmpc-1.2.1-4.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-appstream-rpms
     size: 66075
@@ -382,34 +354,6 @@ arches:
     name: elfutils-debuginfod-client
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-2.34-290.el9_9.3.x86_64.rpm
-    repoid: ubi-9-for-x86_64-baseos-rpms
-    size: 2084733
-    checksum: sha256:7a1fdc14257771728a76d39068126edf61b6a90629a773ec9c70797f78bc49fe
-    name: glibc
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-common-2.34-290.el9_9.3.x86_64.rpm
-    repoid: ubi-9-for-x86_64-baseos-rpms
-    size: 321266
-    checksum: sha256:f1c3fedce009101d9dd0d6bb089f97ed265033f442ce9df4abc91b14fe265f2a
-    name: glibc-common
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-langpack-en-2.34-290.el9_9.3.x86_64.rpm
-    repoid: ubi-9-for-x86_64-baseos-rpms
-    size: 683601
-    checksum: sha256:6d3d43b0aba553ed8979cb1191f52d756d6369cd0cdcd7f117215bad3756fe92
-    name: glibc-langpack-en
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/glibc-minimal-langpack-2.34-290.el9_9.3.x86_64.rpm
-    repoid: ubi-9-for-x86_64-baseos-rpms
-    size: 30237
-    checksum: sha256:d5868dab8faf878b6596e7354510c220f9f6cb79b79ff795834d3ce0e1cbfc64
-    name: glibc-minimal-langpack
-    evr: 2.34-290.el9_9.3
-    sourcerpm: glibc-2.34-290.el9_9.3.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/l/libpkgconf-1.7.3-10.el9.x86_64.rpm
     repoid: ubi-9-for-x86_64-baseos-rpms
     size: 38387
