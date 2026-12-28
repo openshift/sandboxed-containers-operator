@@ -676,7 +676,8 @@ func TestCreatePeerPodsWebhookNetworkPolicies(t *testing.T) {
 	np := fetchNetworkPolicy(t, r.Client, "peer-pods-webhook-deny-all")
 	verifyDenyAllPolicy(t, np, expectedLabels)
 
-	// 2. allow-webhook-ingress on port 9443 (restricted to host-network via namespaceSelector)
+	// 2. allow-webhook-ingress on port 9443 (no From selector — host-network
+	// sources cannot be selected portably; see comment in networkpolicy.go)
 	np = fetchNetworkPolicy(t, r.Client, "peer-pods-webhook-allow-webhook-ingress")
 	verifyIngressPolicy(t, np, expectedLabels, 9443)
 	if np.Annotations != nil {
@@ -684,15 +685,8 @@ func TestCreatePeerPodsWebhookNetworkPolicies(t *testing.T) {
 			t.Error("peer-pods-webhook-allow-webhook-ingress should NOT have host-network annotation on metadata")
 		}
 	}
-	if len(np.Spec.Ingress[0].From) != 1 {
-		t.Fatalf("peer-pods-webhook-allow-webhook-ingress should have 1 From peer, got %d", len(np.Spec.Ingress[0].From))
-	}
-	nsSel := np.Spec.Ingress[0].From[0].NamespaceSelector
-	if nsSel == nil {
-		t.Fatal("peer-pods-webhook-allow-webhook-ingress should have namespaceSelector in From")
-	}
-	if _, ok := nsSel.MatchLabels["policy-group.network.openshift.io/host-network"]; !ok {
-		t.Error("peer-pods-webhook-allow-webhook-ingress namespaceSelector should match host-network label")
+	if len(np.Spec.Ingress[0].From) != 0 {
+		t.Errorf("peer-pods-webhook-allow-webhook-ingress should have no From selector (host-network sources cannot be selected portably), got %d From peers", len(np.Spec.Ingress[0].From))
 	}
 
 	// 3. allow-metrics-ingress on port 8443 (no annotation, no from — wide open per doc)
@@ -923,58 +917,6 @@ func TestDeleteNetworkPoliciesIdempotent(t *testing.T) {
 	}
 	if err := r.deleteKataInstallNetworkPolicies(context.TODO()); err != nil {
 		t.Fatalf("second deleteKataInstallNetworkPolicies failed: %v", err)
-	}
-}
-
-// ---- Tests for allowHostNetworkIngressSpec ----
-
-func TestAllowHostNetworkIngressSpec(t *testing.T) {
-	t.Parallel()
-
-	labels := map[string]string{"app": "webhook"}
-	spec := allowHostNetworkIngressSpec(labels, 9443)
-
-	// PodSelector
-	if spec.PodSelector.MatchLabels["app"] != "webhook" {
-		t.Errorf("expected PodSelector label app=webhook, got %v", spec.PodSelector.MatchLabels)
-	}
-
-	// PolicyTypes must be Ingress only
-	if len(spec.PolicyTypes) != 1 || spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
-		t.Errorf("expected PolicyTypes=[Ingress], got %v", spec.PolicyTypes)
-	}
-
-	// One ingress rule
-	if len(spec.Ingress) != 1 {
-		t.Fatalf("expected 1 Ingress rule, got %d", len(spec.Ingress))
-	}
-	ingressRule := spec.Ingress[0]
-
-	// Must have a From selector restricting to host-network namespaces
-	if len(ingressRule.From) != 1 {
-		t.Fatalf("expected 1 From peer, got %d", len(ingressRule.From))
-	}
-	nsSel := ingressRule.From[0].NamespaceSelector
-	if nsSel == nil {
-		t.Fatal("expected NamespaceSelector in From peer, got nil")
-	}
-	if nsSel.MatchLabels["policy-group.network.openshift.io/host-network"] != "" {
-		t.Errorf("expected host-network label with empty value, got %v", nsSel.MatchLabels)
-	}
-	if _, ok := nsSel.MatchLabels["policy-group.network.openshift.io/host-network"]; !ok {
-		t.Error("expected host-network label key in NamespaceSelector")
-	}
-
-	// One port with TCP
-	if len(ingressRule.Ports) != 1 {
-		t.Fatalf("expected 1 port, got %d", len(ingressRule.Ports))
-	}
-	p := ingressRule.Ports[0]
-	if p.Protocol == nil || *p.Protocol != corev1.ProtocolTCP {
-		t.Errorf("expected TCP protocol, got %v", p.Protocol)
-	}
-	if p.Port == nil || p.Port.IntValue() != 9443 {
-		t.Errorf("expected port 9443, got %v", p.Port)
 	}
 }
 

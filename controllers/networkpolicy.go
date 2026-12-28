@@ -141,35 +141,6 @@ func allowIngressSpec(podSelector map[string]string, port int32) networkingv1.Ne
 	}
 }
 
-func allowHostNetworkIngressSpec(podSelector map[string]string, port int32) networkingv1.NetworkPolicySpec {
-	p := intstr.FromInt32(port)
-	tcp := corev1.ProtocolTCP
-	return networkingv1.NetworkPolicySpec{
-		PodSelector: metav1.LabelSelector{
-			MatchLabels: podSelector,
-		},
-		PolicyTypes: []networkingv1.PolicyType{
-			networkingv1.PolicyTypeIngress,
-		},
-		Ingress: []networkingv1.NetworkPolicyIngressRule{
-			{
-				From: []networkingv1.NetworkPolicyPeer{
-					{
-						NamespaceSelector: &metav1.LabelSelector{
-							MatchLabels: map[string]string{
-								"policy-group.network.openshift.io/host-network": "",
-							},
-						},
-					},
-				},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Protocol: &tcp, Port: &p},
-				},
-			},
-		},
-	}
-}
-
 // --- Per-operand network policy functions ---
 
 // Kata Monitor: deny-all + metrics ingress (8443) + DNS egress
@@ -200,7 +171,21 @@ func (r *KataConfigOpenShiftReconciler) createPeerPodsWebhookNetworkPolicies(ctx
 	if err := r.ensureNetworkPolicy(ctx, "peer-pods-webhook-deny-all", nil, defaultDenySpec(labels)); err != nil {
 		return err
 	}
-	if err := r.ensureNetworkPolicy(ctx, "peer-pods-webhook-allow-webhook-ingress", nil, allowHostNetworkIngressSpec(labels, 9443)); err != nil {
+	// The webhook ingress rule intentionally has no source restriction.
+	//
+	// The API server reaches the webhook from the host network, and standard
+	// NetworkPolicy semantics cannot select host-network traffic as a source:
+	// the OVN-Kubernetes-only namespace label
+	// policy-group.network.openshift.io/host-network exists purely as an
+	// OpenShift convention and is not implemented by other certified CNIs
+	// (Calico, Cilium, ...). On those CNIs a namespaceSelector-based allow
+	// rule matches nothing, so the deny-all policy above blocks the webhook
+	// port and pod creation fails cluster-wide (the webhook uses
+	// failurePolicy: Fail). Until the NetworkPolicy API can express
+	// host-network sources, the least restrictive workable rule is to allow
+	// the webhook port from any source. The endpoint remains protected by
+	// TLS with the CA bundle injected into the MutatingWebhookConfiguration.
+	if err := r.ensureNetworkPolicy(ctx, "peer-pods-webhook-allow-webhook-ingress", nil, allowIngressSpec(labels, 9443)); err != nil {
 		return err
 	}
 	if err := r.ensureNetworkPolicy(ctx, "peer-pods-webhook-allow-metrics-ingress", nil, allowIngressSpec(labels, 8443)); err != nil {
