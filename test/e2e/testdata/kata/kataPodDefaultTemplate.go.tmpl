@@ -8,6 +8,13 @@ metadata:
   name: {{.name}}
 spec:
   runtimeClassName: {{or .runtimeClassName "kata"}}
+{{- if .fsGroup}}
+  securityContext:
+    fsGroup: {{.fsGroup}}
+  {{- if .fsGroupChangePolicy}}
+    fsGroupChangePolicy: {{.fsGroupChangePolicy}}
+  {{- end}}
+{{- end}}
 {{- if .initContainers}}
   initContainers:
   {{- range .initContainers}}
@@ -63,15 +70,47 @@ spec:
             - ALL
         seccompProfile:
           type: RuntimeDefault
-{{- if .volume}}
+{{- if .volumeMounts}}
       volumeMounts:
-      {{- range  .volume }}
-        - name: {{or .name "container-storage"}}
-          mountPath: {{or .mountPath "/var/lib/containers"}}
+      {{- range .volumeMounts }}
+        - name: {{.name}}
+          mountPath: {{.mountPath}}
+        {{- if .subPath }}
+          subPath: {{.subPath}}
+        {{- end }}
+        {{- if .readOnly }}
+          readOnly: true
+        {{- end }}
       {{- end }}
+{{- end }}
+{{- if .volumeDevices}}
+      volumeDevices:
+      {{- range .volumeDevices }}
+        - name: {{.name}}
+          devicePath: {{.devicePath}}
+      {{- end }}
+{{- end }}
+{{- if .volumes}}
   volumes:
-  {{- range .volume }}
-    - name: {{or .name "container-storage"}}
+  {{- range .volumes }}
+    - name: {{.name}}
+    {{- if eq .type "persistentVolumeClaim" }}
+      persistentVolumeClaim:
+        claimName: {{.claimName}}
+    {{- else if eq .type "ephemeral" }}
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes:
+              - {{.accessMode}}
+            volumeMode: {{.volumeMode}}
+          {{- if .storageClass }}
+            storageClassName: {{.storageClass}}
+          {{- end }}
+            resources:
+              requests:
+                storage: {{.size}}
+    {{- else }}
       {{.type}}:
         {{- if .medium }}
         medium: {{.medium}}
@@ -79,5 +118,6 @@ spec:
         {{- if .sizeLimit }}
         sizeLimit: {{.sizeLimit}}
         {{- end }}
+    {{- end }}
   {{- end }}
 {{- end }}
