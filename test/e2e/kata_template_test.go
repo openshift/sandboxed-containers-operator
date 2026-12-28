@@ -265,6 +265,27 @@ func TestVolumeConfigValidate(t *testing.T) {
 	}
 }
 
+func TestParseSCCRangeStart(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    int64
+		wantErr bool
+	}{
+		{value: "1000680000/10000", want: 1000680000},
+		{value: "1000680000-1000689999", want: 1000680000},
+		{value: "1000680000/10000,1000700000/10000", want: 1000680000},
+		{value: "", wantErr: true},
+		{value: "abc/10", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			got, err := parseSCCRangeStart(tc.value)
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("parseSCCRangeStart(%q) = %d, %v; want %d, error %v", tc.value, got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestPVCTemplate(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

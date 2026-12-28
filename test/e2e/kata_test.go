@@ -241,6 +241,75 @@ var _ = ginkgo.Describe("[sig-kata] Kata", ginkgo.Serial, func() {
 		ginkgo.By("SUCCESS - kata pod with required resources and hot-plugged CPU was launched")
 	})
 
+	// --- Storage Tests ---
+
+	ginkgo.It("C00132-pod with a dynamically provisioned filesystem PVC [Serial]", func() {
+		if testrun.workloadToTest == "coco" {
+			ginkgo.Skip("Test not supported with coco")
+		}
+		if testrun.enablePeerPods {
+			ginkgo.Skip("Peer-pods attach CSI volumes through a different path")
+		}
+
+		const mountPath = "/mnt/storage"
+
+		storageClass, err := rwoStorageClass(oc, cloudPlatform)
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to select a StorageClass")
+		if storageClass == "" {
+			ginkgo.Skip(fmt.Sprintf("no default or preset CSI StorageClass on platform %q", cloudPlatform))
+		}
+
+		fsGroup, err := namespaceFSGroup(oc, oc.Namespace())
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to read the namespace fsGroup range")
+
+		ginkgo.By("Creating an RWO filesystem PVC on " + storageClass)
+		pvc := NewPVCDescription("pvc-132")
+		pvc.storageClass = storageClass
+		err = createPVCFromDescription(oc, pvc)
+		defer deleteKataResource(oc, "pvc", pvc.namespace, pvc.name)
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to create PVC")
+
+		ginkgo.By("Mounting the PVC in a kata pod")
+		pod := NewPodDescription(&testrun, "pvc-132")
+		pod.fsGroup = &fsGroup
+		pod.volumes = []VolumeConfig{{
+			name:       "data",
+			volumeType: volumeTypePVC,
+			claimName:  pvc.name,
+			mountPath:  mountPath,
+		}}
+		// Register the pod cleanup before creating it: createKataPodFromDescription
+		// fails the spec from inside when the pod never runs, and a pod left behind
+		// holds the PVC in Terminating until the deletion timeout. The closure reads
+		// the name and namespace the call assigns.
+		defer func() { deleteKataResource(oc, "pod", pod.namespace, pod.name) }()
+		err = createKataPodFromDescription(oc, pod)
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to create kata pod with PVC")
+
+		_, err = checkResourceJsonpath(oc, "pvc", pvc.name, pvc.namespace,
+			"-o=jsonpath={.status.phase}", "Bound", resSnoose*time.Second, 10*time.Second)
+		o.Expect(err).NotTo(o.HaveOccurred(), "PVC did not bind")
+
+		ginkgo.By("Verifying the guest sees the volume through virtio-fs")
+		fsType, err := guestMountFSType(oc, pod.namespace, pod.name, mountPath)
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to read guest mounts")
+		o.Expect(fsType).To(o.Equal("virtiofs"), "kata shares filesystem volumes into the guest over virtio-fs")
+
+		ginkgo.By("Writing, reading and executing from the volume")
+		_, err = checkVolumeReadWrite(oc, pod.namespace, pod.name, mountPath)
+		o.Expect(err).NotTo(o.HaveOccurred(), "volume read/write failed")
+		o.Expect(checkVolumeExec(oc, pod.namespace, pod.name, mountPath)).To(o.Succeed(), "volume exec failed")
+
+		ginkgo.By("Verifying the CSI mount is on the host")
+		pv, err := getPVName(oc, pvc.namespace, pvc.name)
+		o.Expect(err).NotTo(o.HaveOccurred())
+		node, err := GetPodNodeName(oc, pod.namespace, pod.name)
+		o.Expect(err).NotTo(o.HaveOccurred(), "failed to get pod node name")
+		o.Expect(checkPVMountedOnNode(oc, node, pv)).To(o.Succeed())
+
+		ginkgo.By("SUCCESS - kata pod wrote, read and executed from a CSI filesystem PVC")
+	})
+
 	// --- Deployment Tests ---
 
 	ginkgo.It("C00100-expose-service deployment [Serial]", func() {
