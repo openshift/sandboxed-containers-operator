@@ -52,6 +52,14 @@ spec:
           {{- end}}
           ports:
             - containerPort: {{.port}}
+          {{- if .readinessProbe}}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: {{.port}}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          {{- end}}
           securityContext:
             privileged: false
             allowPrivilegeEscalation: false

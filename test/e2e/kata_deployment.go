@@ -20,6 +20,7 @@ type DeploymentDescription struct {
 	image            string
 	replicas         int
 	port             int
+	readinessProbe   bool
 	timeout          time.Duration
 	pollInterval     time.Duration
 	attributes       map[string]interface{}
@@ -35,6 +36,7 @@ func NewDeploymentDescription(testrun *TestRunDescription, name string, replicas
 		image:            testrun.workloadImage,
 		replicas:         replicas,
 		port:             8080,
+		readinessProbe:   true,
 		timeout:          600 * time.Second,
 		pollInterval:     10 * time.Second,
 		attributes:       make(map[string]interface{}),
@@ -89,6 +91,9 @@ func processDeploymentGoTemplate(deploy *DeploymentDescription) (string, error) 
 	}
 	if deploy.attributes["port"] == nil {
 		deploy.attributes["port"] = deploy.port
+	}
+	if deploy.attributes["readinessProbe"] == nil {
+		deploy.attributes["readinessProbe"] = deploy.readinessProbe
 	}
 
 	if len(deploy.annotations) > 0 && deploy.attributes["annotations"] == nil {
