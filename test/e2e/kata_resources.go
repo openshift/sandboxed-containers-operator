@@ -10,9 +10,46 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
-func deleteKataResource(oc *CLI, res, resNs, resName string) bool {
+// waitResourceGone polls until res/name no longer exists in ns, or in the
+// cluster scope when ns is empty. It does not delete anything, so a caller
+// can use it to observe garbage collection. On timeout it returns the last
+// get output with the error.
+func waitResourceGone(oc *CLI, res, ns, name string, timeout time.Duration) (string, error) {
 	const pollInterval = 15 * time.Second
 
+	args := []string{res, name, "--no-headers", "--ignore-not-found"}
+	if ns != "" {
+		args = append(args, "-n", ns)
+	}
+
+	startTime := time.Now()
+	var lastOutput string
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := wait.PollUntilContextTimeout(ctx, pollInterval, timeout, true, func(ctx context.Context) (bool, error) {
+		// --ignore-not-found makes a missing resource exit 0 with empty stdout,
+		// so an empty result means deleted. Output() returns stdout only, so the
+		// "NotFound" message is not available to match on.
+		output, err := oc.AsAdmin().WithoutNamespace().Run("get").Args(args...).OutputContext(ctx)
+		lastOutput = output
+		if err != nil {
+			Logf("get %v %v returned error: %v", res, name, err)
+			return false, nil
+		}
+
+		if output == "" {
+			return true, nil
+		}
+
+		Logf("Waiting for %v %v deletion... (elapsed: %v, status: %v)",
+			res, name, time.Since(startTime).Round(time.Second), output)
+		return false, nil
+	})
+	return lastOutput, err
+}
+
+func deleteKataResource(oc *CLI, res, resNs, resName string) bool {
 	Logf("Initiating deletion of %v %v in ns %v (timeout: %v)", res, resName, resNs, podDeleteTimeout*time.Second)
 
 	msg, err := oc.AsAdmin().WithoutNamespace().Run("delete").Args(
@@ -26,33 +63,7 @@ func deleteKataResource(oc *CLI, res, resNs, resName string) bool {
 	}
 
 	startTime := time.Now()
-	var lastOutput string
-
-	ctx, cancel := context.WithTimeout(context.Background(), podDeleteTimeout*time.Second)
-	defer cancel()
-	errCheck := wait.PollUntilContextTimeout(ctx, pollInterval, podDeleteTimeout*time.Second, true, func(_ context.Context) (bool, error) {
-		// --ignore-not-found makes a missing resource exit 0 with empty stdout,
-		// so an empty result means deleted. Output() returns stdout only, so the
-		// "NotFound" message is not available to match on.
-		output, err := oc.AsAdmin().WithoutNamespace().Run("get").Args(
-			res, resName, "-n", resNs, "--no-headers", "--ignore-not-found",
-		).Output()
-		lastOutput = output
-		if err != nil {
-			Logf("get %v %v returned error: %v", res, resName, err)
-			return false, nil
-		}
-
-		if output == "" {
-			return true, nil
-		}
-
-		elapsed := time.Since(startTime)
-		Logf("Waiting for %v %v deletion... (elapsed: %v, status: %v)",
-			res, resName, elapsed.Round(time.Second), output)
-		return false, nil
-	})
-
+	lastOutput, errCheck := waitResourceGone(oc, res, resNs, resName, podDeleteTimeout*time.Second)
 	elapsed := time.Since(startTime)
 
 	if errCheck != nil {
