@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 )
 
 const (
@@ -126,6 +127,22 @@ func createKataPodFromDescription(oc *CLI, pod *PodDescription) error {
 	}
 
 	return nil
+}
+
+// createKataPodWithCleanup creates the pod, fails the spec if it does not
+// run, and deletes it when the spec ends. The cleanup is registered first
+// because createKataPodFromDescription can fail the spec from inside, and a
+// pod left behind holds its volumes until the deletion timeout. The cleanup
+// reads the name the create call assigns and is a no-op for a pod the spec
+// already deleted.
+func createKataPodWithCleanup(oc *CLI, pod *PodDescription) {
+	ginkgo.DeferCleanup(func() {
+		if pod.name != "" {
+			deleteKataResource(oc, "pod", pod.namespace, pod.name)
+		}
+	})
+	err := createKataPodFromDescription(oc, pod)
+	gomega.ExpectWithOffset(1, err).NotTo(gomega.HaveOccurred(), "failed to create kata pod %v", pod.baseName)
 }
 
 func processGoTemplate(pod *PodDescription) (string, error) {
